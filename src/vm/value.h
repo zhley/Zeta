@@ -408,6 +408,7 @@ protected:
     VM* vm;
 };
 
+// TODO: 不止作为包装, 还要能主动构造对象, 被 GC 回收时调用析构.
 // UserData is a wrapper for host-owned data. UserData instance itself is managed by GC, but the host is responsible for managing the memory of `data`.
 class UserData : public Object {
 public:

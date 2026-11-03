@@ -1,13 +1,16 @@
 %option yylineno
 %option noyywrap never-interactive nounistd
 
+%top {
+    #include <stdint.h>
+}
+
 %{
     #include "syntax.tab.hpp"
 
     #include <assert.h>
     #include <string>
     #include <string.h>
-    #include <stdint.h>
 
     Relop textToRelop(const char* op);
     int64_t textToInt(const char* text);

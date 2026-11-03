@@ -5,7 +5,9 @@
 
 #include <cassert>
 
-#pragma GCC optimize("no-strict-aliasing")
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC optimize("no-strict-aliasing")
+#endif
 
 namespace Zeta {
 

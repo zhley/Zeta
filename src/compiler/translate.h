@@ -182,7 +182,7 @@ private:
     void recordLineno(uint32_t nodeLineno){
         assert(curFunc);
         if(lineno != nodeLineno) {
-            curFunc->proto->lineInfo.push_back({curFunc->proto->bytecode.size(), nodeLineno});
+            curFunc->proto->lineInfo.push_back({static_cast<uint32_t>(curFunc->proto->bytecode.size()), nodeLineno});
             lineno = nodeLineno;
         }
     }
