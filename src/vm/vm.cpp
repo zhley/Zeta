@@ -17,6 +17,15 @@
 
 // NOTE: VM 不会校验编译模块的合法性, 假设所有输入的模块都是合法的, 任何不合预期的模块输入都使用断言终止
 
+/*
+TODO: 
+todolist:
+- 支持函数默认参数
+- 支持闭包
+- 支持序列化, export 注解
+- 支持 JIT
+*/
+
 namespace Zeta {
 
 VM::VM(Config config, ErrorHandler handler) : config(config), errorHandler(handler) {

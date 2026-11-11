@@ -149,7 +149,8 @@ int dumpModule(const std::string& bcPath, const std::string& outPath) {
 
 } // namespace
 
-// TODO: 支持通过动态链接引入原生模块 (原生类, 原生函数等)
+// TODO: 支持通过动态链接引入原生模块 (原生类, 原生函数等). 将 C++ 书写的函数体编译成动态库, 然后
+// 与 Zeta 字节码包装到一起组成一个 .ztc 模块, 通过 import 正常导入.
 
 // exit code:
 // 0: success
