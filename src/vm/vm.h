@@ -162,17 +162,23 @@ public:
      * @param name 全局符号名
      * @param func 原生函数指针
      * @return 该符号的全局索引
-     */
+     */ // TODO: 更名为 registerNativeFunction
     int registerFunction(const std::string& name, NativeFunction func);
 
     /**
-     * @brief 注册一个原生类。
-     * @param name 类名
-     * @param fields 字段名与默认值列表
-     * @param methods 方法名与原生函数列表
-     * @return 该类的全局索引
+     * @brief 为一个已存在的 Class 挂载原生方法。
+     * @param methodName 方法名
+     * @param method 原生函数指针
+     * @note 调用前必须先把目标 Class 值压入栈顶, 本函数会弹出它; 栈顶不是 Class 时报告错误。
      */
-    int registerClass(const std::string& name, const std::vector<std::pair<std::string, Value>>& fields, const std::vector<std::pair<std::string, NativeFunction>>& methods);
+    void registerNativeMethod(const std::string& methodName, NativeFunction method);
+
+    /**
+     * @brief 注册一个原生类型(NativeClass), 并移交所有权。
+     * @param nativeType 原生类型实例, 其名字用作全局符号名
+     * @return 该符号的全局索引
+     */
+    int registerNativeClass(std::unique_ptr<NativeType> nativeType);
 
     /**
      * @brief 将值压入当前帧的操作数栈，必要时扩展栈顶。
@@ -297,12 +303,12 @@ public:
     void newStrObj(std::string_view str);
 
     /**
-     * @brief 创建 UserData 包装对象并压入栈顶。
-     * @param data 宿主拥有的原生指针
-     * @param type 宿主定义的 NativeType，生命周期必须长于所有引用它的 UserData 对象
-     * @note data 和 type 都不能为空。
+     * @brief 用一个宿主拥有的指针创建 UserData (borrowed) 并压入当前帧栈顶。
+     * @param data 宿主指针, 不可为空; 其生命周期由宿主管理, GC 不会销毁它
+     * @note 调用前必须先把该指针所属的 NativeClass 值压入栈顶, 本函数会弹出它。
+     * @note 内部可能触发 GC。
      */
-    void newUserData(void* data, NativeType* type);
+    void borrowUserData(void* data);
 
     /**
      * @brief 弹出栈顶值并将其作为临时 GC 根保存，防止其被垃圾回收。
@@ -355,6 +361,7 @@ private:
     // memory
     Stack stack;
     std::vector<Value> global;
+    std::vector<std::unique_ptr<NativeType>> nativeClasses;
     std::unique_ptr<GC> gc; // manage heap memory
     std::unordered_map<std::string, std::unique_ptr<String>> stringTable; // for string interning.
 
@@ -425,12 +432,13 @@ public:
         String* Iterator; ///< 内置类型名 "Iterator"
         String* StrObj;   ///< 内置类型名 "StrObj"
         String* UserData_; ///< 内置类型名 "UserData"
+        String* NativeClass; ///< 内置类型名 "NativeClass"
         String* true_;    ///< 内置字面量 "true"
         String* false_;   ///< 内置字面量 "false"
         String* null;     ///< 内置字面量 "null"
     };
     /// 已驻留的协议方法名/类型名字符串实例。
-    const Strings STRINGS = {
+    const Strings STRINGS = { // TODO: 做成一个静态常量池, 用数组下标来索引, 可用于 switch 分派.
         internString("_iter"),
         internString("_next"),
         internString("_equals"),
@@ -454,6 +462,7 @@ public:
         internString("Iterator"),
         internString("StrObj"),
         internString("UserData"),
+        internString("NativeClass"),
         internString("true"),
         internString("false"),
         internString("null")

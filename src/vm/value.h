@@ -16,6 +16,7 @@ namespace Zeta {
 
 class Object;
 class String;
+class NativeType;
 class GC;
 struct Routine;
 class Class;
@@ -39,7 +40,8 @@ struct Value {
         String, // interned string
         Function,
         NativeFunc,
-        Object,
+        Object, // TODO: 扁平化
+        NativeClass,
         Error // flag for error, val is error code
     } type = Type::Null;
     union {
@@ -50,10 +52,11 @@ struct Value {
         Routine* funcValue;
         NativeFunction nativeFuncValue;
         Object* ptrValue; // NOTE: 只要类型是 Object, ptrValue 就必定不是 nullptr, 也就是程序需要在任何情况下都能断言assert(ptrValue != nullptr)
-        uint64_t val;
+        NativeType* nativeClassValue;
+        uint64_t val; // TODO: 类型和值要一一对应, 不要复用域, 比如 error
     }; // NOTE: 每个域都必须占满 8 字节.
 
-    explicit Value() : type(Type::Null) {}
+    explicit Value() : type(Type::Null), val(0) {}
     explicit Value(int64_t i) : type(Type::Int), intValue(i) {}
     explicit Value(double f) : type(Type::Float), floatValue(f) {}
     explicit Value(bool b) : type(Type::Bool), boolValue(b) {}
@@ -61,6 +64,7 @@ struct Value {
     explicit Value(Routine* routine) : type(Type::Function), funcValue(routine) {}
     explicit Value(NativeFunction func) : type(Type::NativeFunc), nativeFuncValue(func) {}
     explicit Value(Object* obj) : type(Type::Object), ptrValue(obj) {}
+    explicit Value(NativeType* nativeClass) : type(Type::NativeClass), nativeClassValue(nativeClass) {}
     Value(Type t, uint64_t v) : type(t), val(v) {}
 
     // strict equality check
@@ -97,6 +101,8 @@ struct Routine{
     uint32_t maxStackSize; // max operand stack size
     Class* ownerClass = nullptr; // the class this method is defined in, nullptr for plain functions; set at module load time
 };
+
+// TODO: 删掉多余友元, 只保留 VM, GC.
 
 // immutable string
 // String directly managed by VM
@@ -383,13 +389,19 @@ private:
     StrObj(GC* gc, std::string_view str1, std::string_view str2);
 };
 
+// TODO: 更名为 NativeClass
+// NOTE: 它的实例代表一个类型, 有宿主向 VM 注册, VM 管理实例.
 // a NativeType instance represents a type of host-owned data that can be wrapped in a UserData object.
 class NativeType {
 public:
-    explicit NativeType(VM* vm) : vm(vm) {
+    explicit NativeType(const std::string& name, VM* vm) : name(name), vm(vm) {
         assert(vm != nullptr);
     }
     virtual ~NativeType() = default;
+
+    // NOTE: 下面两个函数内不可调用任何 vm API, 包括创建对象, 函数调用等.
+    virtual void* create(const Value* args, int argc) = 0;
+    virtual void destroy(void* instance) = 0;
 
     // Read field: push the result onto the current frame operand stack.
     virtual void getField(void* instance, String* fieldName) = 0;
@@ -404,12 +416,17 @@ public:
     // _init is treated as a normal method.
     virtual void callMethod(void* instance, String* methodName, int argc) = 0;
 
+    const std::string& getName() const { return name; }
+
 protected:
+    std::string name; 
     VM* vm;
 };
 
-// TODO: 不止作为包装, 还要能主动构造对象, 被 GC 回收时调用析构.
-// UserData is a wrapper for host-owned data. UserData instance itself is managed by GC, but the host is responsible for managing the memory of `data`.
+// TODO: 更名为 NativeInstance
+// UserData is a wrapper for host-owned data. UserData instance itself is managed by GC.
+// borrowed: `data` 的生命周期由宿主管理, GC 不会销毁它.
+// adopted:  由 NativeType::create() 创建, `data` 的生命周期由 GC 管理, 不可达时调用 NativeType::destroy().
 class UserData : public Object {
 public:
     friend class GC;
@@ -421,14 +438,15 @@ public:
     void* getData() const { return data; }
     NativeType* getNativeType() const { return type; }
 
-private:
-    void* data;
-    NativeType* type;
+    bool isAdopted() const { return index >= 0; } 
 
-    UserData(void* data, NativeType* type) : Object(Object::Type::UserData), data(data), type(type) {
-        assert(type != nullptr);
-        assert(data != nullptr);
-    }
+private:
+    void* data = nullptr;
+    NativeType* type = nullptr;
+    int index = -1; // -1 for borrowed UserData, >= 0 for adopted UserData
+
+    UserData(void* data, NativeType* type) : Object(Object::Type::UserData), data(data), type(type), index(-1) {}
+    UserData() : Object(Object::Type::UserData) {}
 };
 
 inline int Object::getSize() const {
@@ -537,7 +555,11 @@ inline Value::operator bool() const  {
                 case Object::Type::StrObj: return static_cast<StrObj*>(ptrValue)->length > 0;
                 case Object::Type::UserData: return true;
             }
+            return false;
         }
+        case Type::NativeClass: 
+            assert(nativeClassValue != nullptr); 
+            return true;
         case Type::Error: return true;
     }
     return false;
@@ -604,6 +626,8 @@ inline std::optional<T> Value::as() const {
         return type == Value::Type::NativeFunc ? std::make_optional(nativeFuncValue) : std::nullopt;
     } else if constexpr (std::is_same_v<T, Object*>) {
         return type == Value::Type::Object ? std::make_optional(ptrValue) : std::nullopt;
+    } else if constexpr (std::is_same_v<T, NativeType*>) {
+        return type == Value::Type::NativeClass ? std::make_optional(nativeClassValue) : std::nullopt;
     } else if constexpr (std::is_same_v<T, Block*>) {
         return (type == Value::Type::Object && ptrValue->type == Object::Type::Block) ? std::make_optional(static_cast<Block*>(ptrValue)) : std::nullopt;
     } else if constexpr (std::is_same_v<T, Array*>) {

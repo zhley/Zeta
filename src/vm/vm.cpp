@@ -26,6 +26,8 @@ todolist:
 - 支持 JIT
 */
 
+// TODO: 写一个静态分析器, 专门检查 C++ 代码中是否有变量在可能触发 GC 的过程之后使用了未更新的 VM 堆上指针.
+
 namespace Zeta {
 
 VM::VM(Config config, ErrorHandler handler) : config(config), errorHandler(handler) {
@@ -78,22 +80,22 @@ int VM::registerFunction(const std::string& name, NativeFunction func) {
     return index;
 }
 
-int VM::registerClass(const std::string& name, const std::vector<std::pair<std::string, Value>>& fields, const std::vector<std::pair<std::string, NativeFunction>>& methods) {
-    String* nameStr = internString(name);
-    gc->lock();
-    Map* fieldMap = gc->allocate<Map>(gc.get(), fields.size());
-    for(const auto& [fieldName, fieldVal] : fields) {
-        fieldMap->set(internString(fieldName), fieldVal);
+void VM::registerNativeMethod(const std::string& methodName, NativeFunction method) {
+    Value classVal = pop();
+    if (classVal.type != Value::Type::Object || classVal.ptrValue->getType() != Object::Type::Class) {
+        reportError("registerNativeMethod() expects a Class object", Error::Type::RuntimeError);
+        return;
     }
-    Map* methodMap = gc->allocate<Map>(gc.get(), methods.size());
-    for(const auto& [methodName, methodFunc] : methods) {
-        methodMap->set(internString(methodName), Value(methodFunc));
-    }
-    Class* cls = gc->allocate<Class>(gc.get(), nameStr, nullptr, fieldMap, methodMap);
+    Class* cls = static_cast<Class*>(classVal.ptrValue); 
+    cls->methods->set(internString(methodName), Value(method));
+}
+
+int VM::registerNativeClass(std::unique_ptr<NativeType> nativeType) {
+    assert(nativeType != nullptr);
     uint32_t index = global.size();
-    global.push_back(Value(cls));
-    gc->unlock();
-    registeredSyms[name] = {false, index};
+    global.push_back(Value(nativeType.get()));
+    registeredSyms[nativeType->getName()] = {false, index};
+    nativeClasses.push_back(std::move(nativeType));
     return index;
 }
 
@@ -114,6 +116,7 @@ Value* VM::push(Value val) {
     return ret;
 }
 
+// TODO: 堆栈损坏很难排查, 最好加入断言检查
 // NOTE: pop 过头会破坏栈结构, 调用方有责任保证安全性.
 Value VM::pop() {
     return *(--curFrame->top);
@@ -269,24 +272,29 @@ void VM::callMethod(String* methodName, int argc) {
 
 void VM::newInstance(int argc) {
     Value classVal = pop();
-    if(classVal.type != Value::Type::Object || classVal.ptrValue->type != Object::Type::Class) {
-        reportError("newInstance() expects a Class object", Error::Type::RuntimeError);
-        push(Value::Error);
-        return;
-    }
-    gc->lock();
-    Class* cls = static_cast<Class*>(classVal.ptrValue);
-    Instance* instance = gc->allocate<Instance>(gc.get(), cls);
-    // call constructor if exists
-    auto ctorValOpt = cls->methods->get(STRINGS._init);
-    if(ctorValOpt.has_value()) {
-        push(Value(instance));
-        gc->unlock();
-        callMethod(STRINGS._init, argc);
+    if (classVal.type == Value::Type::Object && classVal.ptrValue->type == Object::Type::Class) {
+        gc->lock();
+        Class* cls = static_cast<Class*>(classVal.ptrValue);
+        Instance* instance = gc->allocate<Instance>(gc.get(), cls);
+        // call constructor if exists
+        auto ctorValOpt = cls->methods->get(STRINGS._init);
+        if(ctorValOpt.has_value()) {
+            push(Value(instance));
+            gc->unlock();
+            callMethod(STRINGS._init, argc);
+        } else {
+            // TODO: 无构造时, 应该检查 argc 是否为 0. 
+            push(Value(instance));
+            gc->unlock();
+        }
+    } else if (classVal.type == Value::Type::NativeClass) {
+        Value* args = argc > 0 ? peek(-argc) : nullptr;
+        UserData* ud = gc->adopt(classVal.nativeClassValue, args, argc);
+        pop(argc);
+        push(ud ? Value(ud) : Value::Error);
     } else {
-        // TODO: 无构造时, 应该检查 argc 是否为 0. 
-        push(Value(instance));
-        gc->unlock();
+        reportError("newInstance() expects a class or userdata", Error::Type::RuntimeError);
+        push(Value::Error);
     }
 }
 
@@ -318,18 +326,16 @@ void VM::newStrObj(std::string_view str) {
     gc->unlock();
 }
 
-void VM::newUserData(void* data, NativeType* type) {
-    if(type == nullptr) {
-        reportError("newUserData() requires a non-null NativeType", Error::Type::VMError);
+void VM::borrowUserData(void* data) {
+    assert(data != nullptr);
+    Value type = pop();
+    if (type.type != Value::Type::NativeClass) {
+        reportError("borrowUserData() requires a NativeClass", Error::Type::RuntimeError);
         push(Value::Error);
         return;
     }
-    if(data == nullptr) {
-        reportError("newUserData() requires a non-null data pointer", Error::Type::VMError);
-        push(Value::Error);
-        return;
-    }
-    UserData* ud = gc->allocate<UserData>(data, type);
+    assert(type.nativeClassValue != nullptr);
+    UserData* ud = gc->allocate<UserData>(data, type.nativeClassValue);
     push(Value(ud));
 }
 
@@ -1052,6 +1058,10 @@ void VM::execute() {
                         }
                         break;
                     }
+                    case Value::Type::NativeClass: {
+                        PUSH(Value(false));
+                        break;
+                    }
                     case Value::Type::Error: {
                         PUSH(Value(b.type == Value::Type::Error));
                         break;
@@ -1147,6 +1157,10 @@ void VM::execute() {
                         } else {
                             PUSH(Value(!(b.type == Value::Type::Object && a.ptrValue == b.ptrValue)));
                         }
+                        break;
+                    }
+                    case Value::Type::NativeClass: {
+                        PUSH(Value(true));
                         break;
                     }
                     case Value::Type::Error: {
@@ -1274,7 +1288,7 @@ void VM::execute() {
                 READ_BYTE(argCount);
                 Value callee = POP();
                 CALL_(callee, argCount) 
-                else if(callee.type == Value::Type::Object && callee.ptrValue->type == Object::Type::Class) {
+                else if (callee.type == Value::Type::Object && callee.ptrValue->type == Object::Type::Class) {
                     gc->lock();
                     Class* cls = static_cast<Class*>(callee.ptrValue);
                     Instance* instance = gc->allocate<Instance>(gc.get(), cls);
@@ -1316,7 +1330,17 @@ void VM::execute() {
                         PUSH(Value(instance));
                         gc->unlock();
                     }
-                } else {
+                } else if (callee.type == Value::Type::NativeClass) {
+                    NativeType* nativeCls = callee.nativeClassValue;
+                    UserData* ud = gc->adopt(nativeCls, curFrame->top - argCount, argCount);
+                    curFrame->top -= argCount;
+                    if(!ud) {
+                        push(Value::Error);
+                        return;
+                    }
+                    PUSH(Value(ud));
+                } 
+                else {
                     reportError("Call: callee must be a function", Error::Type::RuntimeError);
                     push(Value::Error);
                     return;
@@ -1770,6 +1794,7 @@ void VM::execute() {
                                 }
                                 break;
                             }
+                            case Value::Type::NativeClass: std::cout << "<nativeclass>"; break;
                             case Value::Type::Error: std::cout << "<error>"; break;
                             default: assert(false); break;
                         }
@@ -1778,7 +1803,7 @@ void VM::execute() {
                     case Builtin::Println: {
                         Value val = POP();
                         PUSH(Value::Null); // println does not return a value, so we push null to maintain stack balance
-                        switch(val.type) {
+                        switch(val.type) { //TODO: 这些字符串要改
                             case Value::Type::Null: std::cout << "null"; break;
                             case Value::Type::Bool: std::cout << (val.boolValue ? "true" : "false"); break;
                             case Value::Type::Int: std::cout << val.intValue; break;
@@ -1802,6 +1827,7 @@ void VM::execute() {
                                 }
                                 break;
                             }
+                            case Value::Type::NativeClass: std::cout << "<nativeclass>"; break;
                             case Value::Type::Error: std::cout << "<error>"; break;
                             default: assert(false); break;
                         }
@@ -1863,6 +1889,7 @@ void VM::execute() {
                                 }
                                 break;
                             }
+                            case Value::Type::NativeClass: PUSH(Value(STRINGS.NativeClass)); break;
                             case Value::Type::Error: PUSH(Value(STRINGS.Error)); break;
                             default: assert(false); break;
                         }

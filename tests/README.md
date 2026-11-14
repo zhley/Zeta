@@ -155,7 +155,7 @@ bash tests/gc/run_gc.sh       # 全部 GC 测试 (bash)
 
 ## C++ 互操作测试 (`tests/cpp/`)
 
-C++ 互操作测试用**链接 `zeta_core` 的 C++ 宿主程序** (`cpp_interop_test`) 验证 `src/vm/vm.h` 中面向 C++ 宿主的公共接口: `registerFunction` / `registerClass` / `call` / `callMethod` / `newUserData` / `internString` / 临时根 (`pushTempRoot`/`popTempRoot`) / 栈操作 (`push`/`pop`/`peek`) / 全局变量读写 (`findGlobal`/`getGlobal`/`setGlobal`) / 对象创建 (`newInstance`/`newArray`/`newMap`/`newStrObj`)。Zeta 侧测试代码为同目录下的 `*.zt` 文件, 由宿主程序通过 `compileModule` 编译。
+C++ 互操作测试用**链接 `zeta_core` 的 C++ 宿主程序** (`cpp_interop_test`) 验证 `src/vm/vm.h` 中面向 C++ 宿主的公共接口: `registerFunction` / `registerNativeClass` / `registerNativeMethod` / `call` / `callMethod` / `borrowUserData` / `internString` / 临时根 (`pushTempRoot`/`popTempRoot`) / 栈操作 (`push`/`pop`/`peek`) / 全局变量读写 (`findGlobal`/`getGlobal`/`setGlobal`) / 对象创建 (`newInstance`/`newArray`/`newMap`/`newStrObj`)。Zeta 侧测试代码为同目录下的 `*.zt` 文件, 由宿主程序通过 `compileModule` 编译。
 
 `tests/cpp/` 是独立 CMake 子项目, 由根 `CMakeLists.txt` 通过 `add_subdirectory(tests/cpp)` 纳入; 构建后产出 `build/bin/cpp_interop_test`。宿主程序通过编译期宏 `CPP_TEST_DIR` 定位配套 `.zt` 文件, 与运行时工作目录无关。
 

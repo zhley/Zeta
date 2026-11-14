@@ -97,6 +97,20 @@ void GC::writeBarrier(Object* src, Value* field, Value value) {
     *field = value;
 }
 
+UserData* GC::adopt(NativeType* type, const Value* args, int argc) {
+    assert(type != nullptr);
+    UserData* ud = allocate<UserData>();
+    void* data = type->create(args, argc);
+    if (!data) {
+        vm->reportError("Adopt: NativeType::create() failed", VM::Error::Type::RuntimeError);
+        return nullptr;
+    }
+    ud->type = type;
+    ud->data = data;
+    ud->index = adoptedUserData.add(data, type);
+    return ud;
+}
+
 bool GC::isYoung(void* obj) {
     return obj >= youngStart && obj < youngEnd;
 }
@@ -400,8 +414,17 @@ void GC::fullGC(){
                 worklist.push_back(*child);
             }
         });
+        // mark adopted UserData
+        if (obj->getType() == Object::Type::UserData) {
+            UserData* ud = static_cast<UserData*>(obj);
+            if(ud->isAdopted()) {
+                adoptedUserData.mark(ud->index);
+            }
+        }
         p++;
     }
+
+    adoptedUserData.recycle();
 
     // set forwarding
     // sort: old - young - temp

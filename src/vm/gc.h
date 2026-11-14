@@ -10,7 +10,6 @@ class VM;
 
 //=== Hash set for rememberedSet ===
 class PointerHashSet {
-
 public:
     explicit PointerHashSet(size_t size) : size(0), deletedCount(0) {
         capacity = 1;
@@ -137,6 +136,63 @@ private:
     }
 };
 
+// A stable-index lazy deletion array
+class AdoptedArray {
+public:
+    AdoptedArray() = default;
+
+    ~AdoptedArray() {
+        for (auto& entry : entries) {
+            if (entry.data) {
+                assert(entry.type != nullptr);
+                entry.type->destroy(entry.data);
+            }
+        }
+    }
+
+    struct Entry {
+        void* data = nullptr;
+        NativeType* type = nullptr;
+        uint8_t mark = 0;
+    };
+
+    int add(void* data, NativeType* type) {
+        assert(data != nullptr && type != nullptr);
+        if (freeIndices.empty()) {
+            entries.push_back({data, type, static_cast<uint8_t>(curMark - 1)});
+            return static_cast<int>(entries.size() - 1);
+        } else {
+            int idx = freeIndices.back();
+            freeIndices.pop_back();
+            entries[idx] = {data, type, static_cast<uint8_t>(curMark - 1)};
+            return idx;
+        }
+    }
+
+    void mark(int index) {
+        assert(index >= 0 && index < static_cast<int>(entries.size()));
+        assert(entries[index].data != nullptr);
+        ++entries[index].mark;
+    }
+
+    void recycle() {
+        for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
+            auto& entry = entries[i];
+            if (entry.data && entry.mark != curMark) {
+                freeIndices.push_back(i);
+                entry.type->destroy(entry.data);
+                entry = {nullptr, nullptr, 0};
+            }
+        }
+        ++curMark;
+    }
+
+private:
+    std::vector<Entry> entries;
+    std::vector<int> freeIndices;
+    uint8_t curMark = 1;
+};
+
 //=== GC ===
 
 /*
@@ -206,9 +262,13 @@ public:
     void writeBarrier(Object* src, Object** field, Object* value); // must be called when src->field = value.
     void writeBarrier(Object* src, Value* field, Value value);
 
+    // NOTE: may trigger GC
+    UserData* adopt(NativeType* type, const Value* args, int argc);
+
     void lock(){
         ++locked;
     }
+
     void unlock(){
         --locked;
         if(locked == 0) {
@@ -259,6 +319,8 @@ private:
     bool waitingFullGC = false;
 
     Value* newborn = nullptr; // point to the object that has just been allocated, but not yet returned to the caller
+
+    AdoptedArray adoptedUserData;
 
     bool isYoung(void* obj);
     bool isOld(void* obj);
