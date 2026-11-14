@@ -39,6 +39,7 @@ void beginTest(const char* name) {
 
 // Errors are deliberately silenced: each test verifies outcomes through
 // check()/return values, and negative-path cases trigger errors on purpose.
+// TODO: 不要忽略错误
 void silentErrorHandler(const Zeta::VM::Error&) {}
 
 std::string scriptPath(const std::string& file) {
@@ -722,6 +723,7 @@ void testCppCallZetaMethod() {
     beginTest("C++ 调用 Zeta 方法");
     Zeta::VM vm;
     vm.setErrorHandler(silentErrorHandler);
+    vm.registerFunction("expect_eq", nativeExpectEq);
     auto module = loadScript(vm, "zeta_class.zt");
     if (!module) return;
 

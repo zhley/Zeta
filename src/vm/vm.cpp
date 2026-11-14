@@ -28,6 +28,8 @@ todolist:
 
 // TODO: 写一个静态分析器, 专门检查 C++ 代码中是否有变量在可能触发 GC 的过程之后使用了未更新的 VM 堆上指针.
 
+// TODO: 报错打印栈帧
+
 namespace Zeta {
 
 VM::VM(Config config, ErrorHandler handler) : config(config), errorHandler(handler) {
@@ -68,8 +70,8 @@ VM 可以显式加载多个模块, 在显式加载模块时会自动加载import
 
 // NOTE: import 应该写模块名而非路径 比如 import "/lib/zeta/math" 而不是 import "/lib/zeta/math.zt". 导入时会优先找 "lib/zeta/math.ztc", 再找 "lib/zeta/math.zt", 如果写的是"math.zt", 会找"math.zt.zt"
 
-void VM::loadModule(const Module* module) {
-    importModule(module);
+bool VM::loadModule(const Module* module) {
+    return importModule(module);
 }
 
 int VM::registerFunction(const std::string& name, NativeFunction func) {
@@ -116,20 +118,21 @@ Value* VM::push(Value val) {
     return ret;
 }
 
-// TODO: 堆栈损坏很难排查, 最好加入断言检查
 // NOTE: pop 过头会破坏栈结构, 调用方有责任保证安全性.
 Value VM::pop() {
+    assert(curFrame->top > curFrame->base);
     return *(--curFrame->top);
 } 
 
 // NOTE: 同样, pop 过头会破坏栈结构, 调用方有责任保证 count 不超过当前栈内元素个数.
 void VM::pop(int count) {
+    assert(curFrame->top - curFrame->base >= count);
     curFrame->top -= count;
 }
 
 // NOTE: offset <= -1. 修改不属于自己的元素是未定义行为, 也就是 offset 不能过小
 Value* VM::peek(int offset) {
-    assert(offset <= -1);
+    assert(offset <= -1 && curFrame->top + offset >= curFrame->base);
     return curFrame->top + offset;
 }
 
@@ -283,7 +286,10 @@ void VM::newInstance(int argc) {
             gc->unlock();
             callMethod(STRINGS._init, argc);
         } else {
-            // TODO: 无构造时, 应该检查 argc 是否为 0. 
+            if (argc > 0) {
+                reportError("No constructor found, but arguments were provided", Error::Type::RuntimeError);
+                curFrame->top -= argc;
+            }
             push(Value(instance));
             gc->unlock();
         }
@@ -356,12 +362,21 @@ void VM::popTempRoot(Value* root) {
     }
 }
 
-// TODO: 应该返回是否导入成功
-void VM::importModule(const Module* module) {
-    const std::string& moduleName = module->name; 
+bool VM::importModule(const Module* module) {
+    const std::string& moduleName = module->name;
     if(loadedModules.find(moduleName) != loadedModules.end()) {
-        return;
+        return true;
     }
+    if(importModuleImpl(module)) {
+        return true;
+    }
+    // failed
+    loadedModules.erase(moduleName);
+    return false;
+}
+
+bool VM::importModuleImpl(const Module* module) {
+    const std::string& moduleName = module->name;
     ModuleInfo& moduleInfo = loadedModules[moduleName];
     moduleInfo.protoBaseIndex = routines.size();
 
@@ -463,10 +478,12 @@ void VM::importModule(const Module* module) {
         auto importPath = searchModuleFile(import, moduleName);
         if(importPath.first.empty()) {
             reportError(std::format("Failed to find imported module: \"{}\" imported by \"{}\"", import, moduleName), Error::Type::VMError);
-            return;
+            return false;
         }
         nameToFullname.push_back({import, std::filesystem::path(importPath.first).replace_extension("").string()});
-        importModule(importPath.first, importPath.second);
+        if(!importModule(importPath.first, importPath.second)) {
+            return false;
+        }
     }
     for(const auto& extSym : module->externalSyms) {
         ModuleInfo::Sym sym;
@@ -488,7 +505,7 @@ void VM::importModule(const Module* module) {
             }
             if(!found) {
                 reportError(std::format("Failed to resolve external symbol: \"{}\" in module \"{}\"", extSym.name, moduleName), Error::Type::VMError);
-                return;
+                return false;
             }
         } else {
             auto it = std::find_if(nameToFullname.begin(), nameToFullname.end(), [&extSym](const std::pair<std::string, std::string>& p) {
@@ -499,7 +516,7 @@ void VM::importModule(const Module* module) {
             auto symIt = symMap.find(extSym.name);
             if(symIt == symMap.end()) {
                 reportError(std::format("Failed to resolve external symbol: \"{}\" in module \"{}\", module \"{}\" does not define the symbol", extSym.name, moduleName, extSym.moduleName), Error::Type::VMError);
-                return;
+                return false;
             }
             sym = symIt->second;
         }
@@ -545,7 +562,7 @@ void VM::importModule(const Module* module) {
                 }
                 if(!found) {
                     reportError(std::format("Failed to resolve base class: \"{}\" for class \"{}\" in module \"{}\"", patch.baseClassNames.second, patch.className, moduleName), Error::Type::VMError);
-                    return;
+                    return false;
                 }
             }
         } else {
@@ -557,7 +574,7 @@ void VM::importModule(const Module* module) {
             auto symIt = symMap.find(patch.baseClassNames.second);
             if(symIt == symMap.end()) {
                 reportError(std::format("Failed to resolve base class: \"{}\" for class \"{}\" in module \"{}\", module \"{}\" does not define the class", patch.baseClassNames.second, patch.className, moduleName, patch.baseClassNames.first), Error::Type::VMError);
-                return;
+                return false;
             }
             baseIdx = symIt->second.index;
         }
@@ -579,25 +596,26 @@ void VM::importModule(const Module* module) {
             }
         });
     }
+    return true;
 }
 
-void VM::importModule(const std::filesystem::path& path, bool isSrcFile) {
+bool VM::importModule(const std::filesystem::path& path, bool isSrcFile) {
     std::unique_ptr<Module> module;
     std::string error;
     if(isSrcFile){
         module = compileModule(path.string(), &error);
         if(!module) {
             reportError(std::format("Failed to compile module from source file {}: {}", path.string(), error), Error::Type::VMError);
-            return;
+            return false;
         }
     } else {
         module = deserializeModule(path.string(), &error);
         if(!module) {
             reportError(std::format("Failed to deserialize module from {}: {}", path.string(), error), Error::Type::VMError);
-            return;
+            return false;
         }
     }
-    importModule(module.get());
+    return importModule(module.get());
 }
 
 std::pair<std::filesystem::path, bool> VM::searchModuleFile(const std::string& moduleName, const std::filesystem::path& basePath) {
@@ -648,7 +666,6 @@ std::pair<std::filesystem::path, bool> VM::searchModuleFile(const std::string& m
     return {};
 }
 
-// TODO: 需要重构
 // TODO: 部分 if 分支可能需要调整顺序以优化性能.
 void VM::execute() {
     int initDepth = stackFrames.size();

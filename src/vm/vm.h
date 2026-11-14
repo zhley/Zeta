@@ -126,9 +126,10 @@ public:
     /**
      * @brief 加载一个已编译的模块，并递归加载其 imports 依赖。
      * @param module 编译期模块对象
+     * @return 是否加载成功；失败时已通过错误处理器报告错误
      * @note VM 不会保存 module，调用者确保 module 在该函数返回前有效即可。
      */
-    void loadModule(const Module* module);
+    bool loadModule(const Module* module);
 
     /**
      * @brief 搜索模块文件。
@@ -373,8 +374,19 @@ private:
 
     StackFrame* curFrame = nullptr;
 
-    void importModule(const Module* module);
-    void importModule(const std::filesystem::path& path, bool isSrcFile);
+    /**
+     * @brief 导入模块，已成功加载过的模块直接返回 true。
+     * @return 是否导入成功；失败时模块不会被记录为已加载
+     */
+    bool importModule(const Module* module);
+
+    /**
+     * @brief 导入路径对应的模块，返回是否导入成功。
+     */
+    bool importModule(const std::filesystem::path& path, bool isSrcFile);
+
+    /// importModule 的实际实现，失败时返回 false 且不清理已加载记录。
+    bool importModuleImpl(const Module* module);
     
     void execute();
 

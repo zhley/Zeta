@@ -98,7 +98,9 @@ int runModule(const std::unique_ptr<Zeta::Module>& module, const RuntimeConfig& 
         }
         runtimeErrorOccurred = true;
     });
-    vm.loadModule(module.get());
+    if (!vm.loadModule(module.get())) {
+        return 1;
+    }
     try {
         int mainIndex = vm.findGlobal(module->name, "main");
         if (mainIndex == -1) {
