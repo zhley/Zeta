@@ -44,13 +44,17 @@ add_custom_command(
     VERBATIM
 )
 
-file(GLOB CORE_SRC
-    src/compiler/*.cpp
-    src/utils/*.cpp
-    src/vm/*.cpp
+set(LIB_SRC 
+    src/compiler/compiler.cpp
+    src/compiler/translate.cpp
+    src/compiler/error.cpp
+    src/vm/gc.cpp
+    src/vm/value.cpp
+    src/vm/vm.cpp
+    ${LEXER_OUTPUT} 
+    ${PARSER_OUTPUT}
 )
 
-set(LIB_SRC src/compiler/compiler.cpp ${CORE_SRC} ${LEXER_OUTPUT} ${PARSER_OUTPUT})
 set(APP_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 
 configure_file(
@@ -72,7 +76,7 @@ set(PUBLIC_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/compiler/error.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/compiler/translate.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/compiler/visitor.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/utils/utils.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/vm/utils.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/vm/vm.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/vm/value.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/vm/gc.h

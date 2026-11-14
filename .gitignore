@@ -9,5 +9,3 @@ tests/**/*.ztc
 tests/tmp.zt
 
 tools/
-
-CLAUDE.md

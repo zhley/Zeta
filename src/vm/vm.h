@@ -346,10 +346,9 @@ public:
     void reportError(const std::string& message, Error::Type type = Error::Type::RuntimeError) {
         StackFrame* frame = curFrame;
         assert(stackFrames.size() > 0);
-        while (frame >= stackFrames.data() && !frame->routine) --frame;
+        while (frame > stackFrames.data() && !frame->routine) --frame;
         if (frame->routine) {
-            uint32_t currentIP = stackFrames.back().ip - 1;
-            uint32_t line = getLine(frame->routine, currentIP);
+            uint32_t line = getLine(frame->routine, frame->ip - 1);
             errorHandler({type, frame->routine->moduleName, line, message});
         } else {
             errorHandler({type, "<MainFrame>", 0, message});
