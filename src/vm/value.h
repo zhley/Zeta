@@ -10,7 +10,7 @@
 #include <vector>
 #include <string>
 
-#include "../utils/utils.h"
+#include "utils.h"
 
 namespace Zeta {
 
