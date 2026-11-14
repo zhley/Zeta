@@ -14,10 +14,10 @@
     extern int yylineno;
     extern int yycolumn;
 
-    Zeta::AST::AssignStmt::Op toAssignOp(AssignOp assignOp);
-    Zeta::AST::BinaryExp::Op relopToBinaryOp(Relop relop);
+    Zeta::AST::AssignStmt::Op to_assign_op(AssignOp assign_op);
+    Zeta::AST::BinaryExp::Op relop_to_binary_op(Relop relop);
     void yyerror(const char* msg);
-    std::unique_ptr<Zeta::AST::Exp> tryExpFold(std::unique_ptr<Zeta::AST::Exp> exp);
+    std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp);
 
     namespace Zeta::ParserTypes {
         using ImportList = std::vector<std::unique_ptr<Zeta::AST::Import>>;
@@ -115,18 +115,18 @@ DecList: DecList VarDec SEMI { for(auto& d: $2) $1.push_back(std::unique_ptr<Dec
     | { $$ = Zeta::ParserTypes::DecList{}; }
     ;
 
-VarDec: LET VarList { for(auto& v: $2) v->isMutable = false; $$ = std::move($2); }
+VarDec: LET VarList { for(auto& v: $2) v->is_mutable = false; $$ = std::move($2); }
     | VAR VarList { $$ = std::move($2); }
     ;
 VarList: VarList COMMA Var { $1.push_back(std::move($3)); $$ = std::move($1); }
     | Var { Zeta::ParserTypes::VarDecList t; t.push_back(std::move($1)); $$ = std::move(t); }
     ;
-Var: ID { auto t = std::make_unique<VarDec>(); SET_POS(t, @$); t->name = std::move($1); t->isMutable = true; $$ = std::move(t); }
-    | ID ASSIGN Exp { auto t = std::make_unique<VarDec>(); SET_POS(t, @$); t->name = std::move($1); t->isMutable = true; t->init = std::move($3); $$ = std::move(t); if($2 != AS_ASSIGN) { Zeta::Parser::error(@2, "Initialization only allowed with '='"); } }
+Var: ID { auto t = std::make_unique<VarDec>(); SET_POS(t, @$); t->name = std::move($1); t->is_mutable = true; $$ = std::move(t); }
+    | ID ASSIGN Exp { auto t = std::make_unique<VarDec>(); SET_POS(t, @$); t->name = std::move($1); t->is_mutable = true; t->init = std::move($3); $$ = std::move(t); if($2 != AS_ASSIGN) { Zeta::Parser::error(@2, "Initialization only allowed with '='"); } }
     ;
 
-FuncDec: FN ID LP ParamList RP BlockStmt { auto f = std::make_unique<FuncDec>(); SET_POS(f, @$); f->name = std::move($2); f->params = std::move($4); $6->isFuncBody = true; f->body = std::move($6); $$ = std::move(f); }
-    | FN ID LP RP BlockStmt { auto f = std::make_unique<FuncDec>(); SET_POS(f, @$); f->name = std::move($2); $5->isFuncBody = true; f->body = std::move($5); $$ = std::move(f); }
+FuncDec: FN ID LP ParamList RP BlockStmt { auto f = std::make_unique<FuncDec>(); SET_POS(f, @$); f->name = std::move($2); f->params = std::move($4); $6->is_func_body = true; f->body = std::move($6); $$ = std::move(f); }
+    | FN ID LP RP BlockStmt { auto f = std::make_unique<FuncDec>(); SET_POS(f, @$); f->name = std::move($2); $5->is_func_body = true; f->body = std::move($5); $$ = std::move(f); }
     ;
 ParamList: ParamList COMMA Param { $1.push_back(std::move($3)); $$ = std::move($1); }
     | Param { Zeta::ParserTypes::ParamList t; t.push_back(std::move($1)); $$ = std::move(t); }
@@ -149,14 +149,14 @@ StmtList: StmtList Stmt { $1.push_back(std::move($2)); $$ = std::move($1); }
 BlockStmt: LC StmtList RC { auto b = std::make_unique<BlockStmt>(); SET_POS(b, @$); b->stmts = std::move($2); $$ = std::move(b); }
     | LC RC { auto b = std::make_unique<BlockStmt>(); SET_POS(b, @$); $$ = std::move(b); }
     ;
-Stmt: VarDec SEMI { auto s = std::make_unique<VarDecStmt>(); SET_POS(s, @$); s->varDecs = std::move($1); $$ = std::move(s); }
+Stmt: VarDec SEMI { auto s = std::make_unique<VarDecStmt>(); SET_POS(s, @$); s->var_decs = std::move($1); $$ = std::move(s); }
     | BlockStmt { $$ = std::move($1); }
-    | Exp ASSIGN Exp SEMI { auto s = std::make_unique<AssignStmt>(); SET_POS(s, @$); s->op = toAssignOp($2); s->target = std::move($1); s->value = std::move($3); $$ = std::move(s); }
+    | Exp ASSIGN Exp SEMI { auto s = std::make_unique<AssignStmt>(); SET_POS(s, @$); s->op = to_assign_op($2); s->target = std::move($1); s->value = std::move($3); $$ = std::move(s); }
     | Exp SEMI { auto s = std::make_unique<ExpStmt>(); SET_POS(s, @$); s->exp = std::move($1); $$ = std::move(s); }
-    | IF LP Exp RP Stmt %prec ELSE { auto s = std::make_unique<IfStmt>(); SET_POS(s, @$); s->cond = std::move($3); s->thenBranch = std::move($5); $$ = std::move(s); }
-    | IF LP Exp RP Stmt ELSE Stmt { auto s = std::make_unique<IfStmt>(); SET_POS(s, @$); s->cond = std::move($3); s->thenBranch = std::move($5); s->elseBranch = std::move($7); $$ = std::move(s); }
+    | IF LP Exp RP Stmt %prec ELSE { auto s = std::make_unique<IfStmt>(); SET_POS(s, @$); s->cond = std::move($3); s->then_branch = std::move($5); $$ = std::move(s); }
+    | IF LP Exp RP Stmt ELSE Stmt { auto s = std::make_unique<IfStmt>(); SET_POS(s, @$); s->cond = std::move($3); s->then_branch = std::move($5); s->else_branch = std::move($7); $$ = std::move(s); }
     | WHILE LP Exp RP Stmt { auto s = std::make_unique<WhileStmt>(); SET_POS(s, @$); s->cond = std::move($3); s->body = std::move($5); $$ = std::move(s); }
-    | FOR LP ID COLON Exp RP Stmt { auto s = std::make_unique<ForStmt>(); SET_POS(s, @$); s->valVarName = std::move($3); s->iterable = std::move($5); s->body = std::move($7); $$ = std::move(s); }
+    | FOR LP ID COLON Exp RP Stmt { auto s = std::make_unique<ForStmt>(); SET_POS(s, @$); s->val_var_name = std::move($3); s->iterable = std::move($5); s->body = std::move($7); $$ = std::move(s); }
     | BREAK SEMI { auto s = std::make_unique<BreakStmt>(); SET_POS(s, @$); $$ = std::move(s); }
     | CONTINUE SEMI { auto s = std::make_unique<ContinueStmt>(); SET_POS(s, @$); $$ = std::move(s); }
     | RETURN SEMI { auto s = std::make_unique<ReturnStmt>(); SET_POS(s, @$); $$ = std::move(s); }
@@ -164,32 +164,32 @@ Stmt: VarDec SEMI { auto s = std::make_unique<VarDecStmt>(); SET_POS(s, @$); s->
     | SEMI { auto s = std::make_unique<EmptyStmt>(); SET_POS(s, @$); $$ = std::move(s); }
     ;
 
-Exp: Exp QMARK Exp COLON Exp { auto e = std::make_unique<ConditionalExp>(); SET_POS(e, @$); e->cond = std::move($1); e->thenBranch = std::move($3); e->elseBranch = std::move($5); $$ = tryExpFold(std::move(e)); }
-    | Exp RELOP Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = relopToBinaryOp($2); e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | Exp AND Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::And; e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | Exp OR Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Or; e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | Exp LSHIFT Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Shl; e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | Exp RSHIFT Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Shr; e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | Exp PLUS Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Add; e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | Exp MINUS Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Sub; e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | Exp STAR Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Mul; e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | Exp DIV Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Div; e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | Exp MOD Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Mod; e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | Exp BITAND Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::BitAnd; e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | Exp BITOR Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::BitOr; e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | Exp BITXOR Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::BitXor; e->left = std::move($1); e->right = std::move($3); $$ = tryExpFold(std::move(e)); }
-    | MINUS Exp %prec MINUS_S { auto e = std::make_unique<UnaryExp>(); SET_POS(e, @$); e->op = UnaryExp::Op::Neg; e->operand = std::move($2); $$ = tryExpFold(std::move(e)); }
-    | NOT Exp { auto e = std::make_unique<UnaryExp>(); SET_POS(e, @$); e->op = UnaryExp::Op::Not; e->operand = std::move($2); $$ = tryExpFold(std::move(e)); }
-    | BITNOT Exp { auto e = std::make_unique<UnaryExp>(); SET_POS(e, @$); e->op = UnaryExp::Op::BitNot; e->operand = std::move($2); $$ = tryExpFold(std::move(e)); }
+Exp: Exp QMARK Exp COLON Exp { auto e = std::make_unique<ConditionalExp>(); SET_POS(e, @$); e->cond = std::move($1); e->then_branch = std::move($3); e->else_branch = std::move($5); $$ = try_exp_fold(std::move(e)); }
+    | Exp RELOP Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = relop_to_binary_op($2); e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | Exp AND Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::And; e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | Exp OR Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Or; e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | Exp LSHIFT Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Shl; e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | Exp RSHIFT Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Shr; e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | Exp PLUS Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Add; e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | Exp MINUS Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Sub; e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | Exp STAR Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Mul; e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | Exp DIV Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Div; e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | Exp MOD Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::Mod; e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | Exp BITAND Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::BitAnd; e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | Exp BITOR Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::BitOr; e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | Exp BITXOR Exp { auto e = std::make_unique<BinaryExp>(); SET_POS(e, @$); e->op = BinaryExp::Op::BitXor; e->left = std::move($1); e->right = std::move($3); $$ = try_exp_fold(std::move(e)); }
+    | MINUS Exp %prec MINUS_S { auto e = std::make_unique<UnaryExp>(); SET_POS(e, @$); e->op = UnaryExp::Op::Neg; e->operand = std::move($2); $$ = try_exp_fold(std::move(e)); }
+    | NOT Exp { auto e = std::make_unique<UnaryExp>(); SET_POS(e, @$); e->op = UnaryExp::Op::Not; e->operand = std::move($2); $$ = try_exp_fold(std::move(e)); }
+    | BITNOT Exp { auto e = std::make_unique<UnaryExp>(); SET_POS(e, @$); e->op = UnaryExp::Op::BitNot; e->operand = std::move($2); $$ = try_exp_fold(std::move(e)); }
     | LP Exp RP { $$ = std::move($2); }
-    | Exp DOT ID LP ArgList RP { auto e = std::make_unique<MethodCallExp>(); SET_POS(e, @$); e->caller = std::move($1); e->funcName = std::move($3); e->args = std::move($5); $$ = std::move(e); }
-    | Exp DOT ID LP RP { auto e = std::make_unique<MethodCallExp>(); SET_POS(e, @$); e->caller = std::move($1); e->funcName = std::move($3); $$ = std::move(e); }
+    | Exp DOT ID LP ArgList RP { auto e = std::make_unique<MethodCallExp>(); SET_POS(e, @$); e->caller = std::move($1); e->func_name = std::move($3); e->args = std::move($5); $$ = std::move(e); }
+    | Exp DOT ID LP RP { auto e = std::make_unique<MethodCallExp>(); SET_POS(e, @$); e->caller = std::move($1); e->func_name = std::move($3); $$ = std::move(e); }
     | Exp LP ArgList RP { auto e = std::make_unique<CallExp>(); SET_POS(e, @$); e->callee = std::move($1); e->args = std::move($3); $$ = std::move(e); }
     | Exp LP RP { auto e = std::make_unique<CallExp>(); SET_POS(e, @$); e->callee = std::move($1); $$ = std::move(e); }
     | Exp DOT ID { auto e = std::make_unique<MemberAccessExp>(); SET_POS(e, @$); e->object = std::move($1); e->member = std::move($3); $$ = std::move(e); }
     | Exp LB Exp RB { auto e = std::make_unique<IndexAccessExp>(); SET_POS(e, @$); e->object = std::move($1); e->index = std::move($3); $$ = std::move(e); }
-    | SUPER DOT ID LP ArgList RP { auto e = std::make_unique<SuperCallExp>(); SET_POS(e, @$); e->methodName = std::move($3); e->args = std::move($5); $$ = std::move(e); }
-    | SUPER DOT ID LP RP { auto e = std::make_unique<SuperCallExp>(); SET_POS(e, @$); e->methodName = std::move($3); $$ = std::move(e); }
+    | SUPER DOT ID LP ArgList RP { auto e = std::make_unique<SuperCallExp>(); SET_POS(e, @$); e->method_name = std::move($3); e->args = std::move($5); $$ = std::move(e); }
+    | SUPER DOT ID LP RP { auto e = std::make_unique<SuperCallExp>(); SET_POS(e, @$); e->method_name = std::move($3); $$ = std::move(e); }
     | ID { auto e = std::make_unique<IdentifierExp>(); SET_POS(e, @$); e->name = std::move($1); $$ = std::move(e); }
     | Literal { $$ = std::move($1); }
     | THIS { auto e = std::make_unique<ThisExp>(); SET_POS(e, @$); $$ = std::move(e); }
@@ -203,8 +203,8 @@ Literal: INT { auto e = std::make_unique<IntLitExp>(); SET_POS(e, @$); e->value 
     | NULL_ { auto e = std::make_unique<NullLitExp>(); SET_POS(e, @$); $$ = std::move(e); }
     | STR { auto e = std::make_unique<StrLitExp>(); SET_POS(e, @$); e->value = std::move($1); $$ = std::move(e); }
     | ArrayLit { $$ = std::move($1); }
-    | MapLit { $1 = tryExpFold(std::move($1)); $$ = std::move($1); }
-    | FuncLit { $1 = tryExpFold(std::move($1)); $$ = std::move($1); }
+    | MapLit { $1 = try_exp_fold(std::move($1)); $$ = std::move($1); }
+    | FuncLit { $1 = try_exp_fold(std::move($1)); $$ = std::move($1); }
     ;
 ArrayLit: LB ElemList RB { auto e = std::make_unique<ArrayExp>(); SET_POS(e, @$); e->elements = std::move($2); $$ = std::move(e); }
     | LB RB { auto e = std::make_unique<ArrayExp>(); SET_POS(e, @$); $$ = std::move(e); }
@@ -221,8 +221,8 @@ MapElemList: MapElemList COMMA MapElem { $1.push_back(std::move($3)); $$ = std::
 MapElem: ID COLON Exp { $$ = std::make_pair(std::move($1), std::move($3)); }
     | STR COLON Exp { $$ = std::make_pair(std::move($1), std::move($3)); }
     ;
-FuncLit: FN LP ParamList RP BlockStmt { auto f = std::make_unique<FuncLitExp>(); SET_POS(f, @$); f->params = std::move($3); $5->isFuncBody = true; f->body = std::move($5); $$ = std::move(f); }
-    | FN LP RP BlockStmt { auto f = std::make_unique<FuncLitExp>(); SET_POS(f, @$); $4->isFuncBody = true; f->body = std::move($4); $$ = std::move(f); }
+FuncLit: FN LP ParamList RP BlockStmt { auto f = std::make_unique<FuncLitExp>(); SET_POS(f, @$); f->params = std::move($3); $5->is_func_body = true; f->body = std::move($5); $$ = std::move(f); }
+    | FN LP RP BlockStmt { auto f = std::make_unique<FuncLitExp>(); SET_POS(f, @$); $4->is_func_body = true; f->body = std::move($4); $$ = std::move(f); }
     ;
 
 %%
@@ -231,8 +231,8 @@ void Zeta::Parser::error(const location_type& loc, const std::string& msg) {
     REPORT_SYNTAX_ERROR(loc.begin.line, loc.begin.column, "{}", msg);
 }
 
-Zeta::AST::AssignStmt::Op toAssignOp(AssignOp assignOp) {
-    switch(assignOp) {
+Zeta::AST::AssignStmt::Op to_assign_op(AssignOp assign_op) {
+    switch(assign_op) {
         case AS_ASSIGN: return Zeta::AST::AssignStmt::Op::Assign;
         case AS_PLUS: return Zeta::AST::AssignStmt::Op::AddAssign;
         case AS_MINUS: return Zeta::AST::AssignStmt::Op::SubAssign;
@@ -248,7 +248,7 @@ Zeta::AST::AssignStmt::Op toAssignOp(AssignOp assignOp) {
     }
 }
 
-Zeta::AST::BinaryExp::Op relopToBinaryOp(Relop relop) {
+Zeta::AST::BinaryExp::Op relop_to_binary_op(Relop relop) {
     switch(relop) {
         case RP_EQ: return Zeta::AST::BinaryExp::Op::Eq;
         case RP_NEQ: return Zeta::AST::BinaryExp::Op::Neq;
@@ -282,32 +282,32 @@ bool boolean(const Zeta::AST::LiteralExp* exp){
     }
 }
 
-std::unique_ptr<Zeta::AST::Exp> tryExpFold(std::unique_ptr<Zeta::AST::Exp> exp) {
+std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp) {
     if(!exp) return nullptr;
     int line = exp->line;
     int column = exp->column;
-    auto makeInt = [line, column](int64_t value) {
+    auto make_int = [line, column](int64_t value) {
         auto out = std::make_unique<Zeta::AST::IntLitExp>();
         out->value = value;
         out->line = line;
         out->column = column;
         return out;
     };
-    auto makeFloat = [line, column](double value) {
+    auto make_float = [line, column](double value) {
         auto out = std::make_unique<Zeta::AST::FloatLitExp>();
         out->value = value;
         out->line = line;
         out->column = column;
         return out;
     };
-    auto makeStr = [line, column](std::string value) {
+    auto make_str = [line, column](std::string value) {
         auto out = std::make_unique<Zeta::AST::StrLitExp>();
         out->value = std::move(value);
         out->line = line;
         out->column = column;
         return out;
     };
-    auto makeBool = [line, column](bool value) {
+    auto make_bool = [line, column](bool value) {
         auto out = std::make_unique<Zeta::AST::BoolLitExp>();
         out->value = value;
         out->line = line;
@@ -316,231 +316,231 @@ std::unique_ptr<Zeta::AST::Exp> tryExpFold(std::unique_ptr<Zeta::AST::Exp> exp) 
     };
     switch(exp->type) {
         case Zeta::AST::Exp::ExpType::Conditional: {
-            auto* condExp = static_cast<Zeta::AST::ConditionalExp*>(exp.get());
-            if(condExp->cond->type == Zeta::AST::Exp::ExpType::Literal){
-                auto* literalExp = static_cast<Zeta::AST::LiteralExp*>(condExp->cond.get());
-                return boolean(literalExp) ? std::move(condExp->thenBranch) : std::move(condExp->elseBranch);
+            auto* cond_exp = static_cast<Zeta::AST::ConditionalExp*>(exp.get());
+            if(cond_exp->cond->type == Zeta::AST::Exp::ExpType::Literal){
+                auto* literal_exp = static_cast<Zeta::AST::LiteralExp*>(cond_exp->cond.get());
+                return boolean(literal_exp) ? std::move(cond_exp->then_branch) : std::move(cond_exp->else_branch);
             }
             return std::move(exp);
         }
         case Zeta::AST::Exp::ExpType::Binary: {
-            auto* binaryExp = static_cast<Zeta::AST::BinaryExp*>(exp.get());
-            if(binaryExp->left->type == Zeta::AST::Exp::ExpType::Literal && binaryExp->right->type == Zeta::AST::Exp::ExpType::Literal){
-                auto* leftLit = static_cast<Zeta::AST::LiteralExp*>(binaryExp->left.get());
-                auto* rightLit = static_cast<Zeta::AST::LiteralExp*>(binaryExp->right.get());
+            auto* binary_exp = static_cast<Zeta::AST::BinaryExp*>(exp.get());
+            if(binary_exp->left->type == Zeta::AST::Exp::ExpType::Literal && binary_exp->right->type == Zeta::AST::Exp::ExpType::Literal){
+                auto* left_lit = static_cast<Zeta::AST::LiteralExp*>(binary_exp->left.get());
+                auto* right_lit = static_cast<Zeta::AST::LiteralExp*>(binary_exp->right.get());
 
-                if(binaryExp->op == Zeta::AST::BinaryExp::Op::And){
+                if(binary_exp->op == Zeta::AST::BinaryExp::Op::And){
                     // NOTE: 与运行时短路求值一致 (见 Translator::visit(BinaryExp)):
                     // 左操作数为假则结果为左操作数, 否则为右操作数. 结果不一定是 Bool.
-                    return boolean(leftLit) ? std::move(binaryExp->right) : std::move(binaryExp->left);
+                    return boolean(left_lit) ? std::move(binary_exp->right) : std::move(binary_exp->left);
                 }
-                if(binaryExp->op == Zeta::AST::BinaryExp::Op::Or){
+                if(binary_exp->op == Zeta::AST::BinaryExp::Op::Or){
                     // NOTE: 与运行时短路求值一致: 左操作数为真则结果为左操作数, 否则为右操作数. 结果不一定是 Bool.
-                    return boolean(leftLit) ? std::move(binaryExp->left) : std::move(binaryExp->right);
+                    return boolean(left_lit) ? std::move(binary_exp->left) : std::move(binary_exp->right);
                 }
-                if(binaryExp->op == Zeta::AST::BinaryExp::Op::Is){
-                    if(leftLit->type == rightLit->type){
-                        switch (leftLit->type){
+                if(binary_exp->op == Zeta::AST::BinaryExp::Op::Is){
+                    if(left_lit->type == right_lit->type){
+                        switch (left_lit->type){
                             case Zeta::AST::LiteralExp::LiteralType::Int:
-                                return makeBool(static_cast<const Zeta::AST::IntLitExp*>(leftLit)->value == static_cast<const Zeta::AST::IntLitExp*>(rightLit)->value);
+                                return make_bool(static_cast<const Zeta::AST::IntLitExp*>(left_lit)->value == static_cast<const Zeta::AST::IntLitExp*>(right_lit)->value);
                             case Zeta::AST::LiteralExp::LiteralType::Float:
-                                return makeBool(static_cast<const Zeta::AST::FloatLitExp*>(leftLit)->value == static_cast<const Zeta::AST::FloatLitExp*>(rightLit)->value);
+                                return make_bool(static_cast<const Zeta::AST::FloatLitExp*>(left_lit)->value == static_cast<const Zeta::AST::FloatLitExp*>(right_lit)->value);
                             case Zeta::AST::LiteralExp::LiteralType::Str:
-                                return makeBool(static_cast<const Zeta::AST::StrLitExp*>(leftLit)->value == static_cast<const Zeta::AST::StrLitExp*>(rightLit)->value);
+                                return make_bool(static_cast<const Zeta::AST::StrLitExp*>(left_lit)->value == static_cast<const Zeta::AST::StrLitExp*>(right_lit)->value);
                             case Zeta::AST::LiteralExp::LiteralType::Bool:
-                                return makeBool(static_cast<const Zeta::AST::BoolLitExp*>(leftLit)->value == static_cast<const Zeta::AST::BoolLitExp*>(rightLit)->value);
+                                return make_bool(static_cast<const Zeta::AST::BoolLitExp*>(left_lit)->value == static_cast<const Zeta::AST::BoolLitExp*>(right_lit)->value);
                             case Zeta::AST::LiteralExp::LiteralType::Null:
-                                return makeBool(true);
+                                return make_bool(true);
                             default:
                                 return std::move(exp);
                         }
                     }
-                    return makeBool(false);
+                    return make_bool(false);
                 }
 
-                const bool leftIsInt = leftLit->type == Zeta::AST::LiteralExp::LiteralType::Int;
-                const bool rightIsInt = rightLit->type == Zeta::AST::LiteralExp::LiteralType::Int;
-                const bool leftIsFloat = leftLit->type == Zeta::AST::LiteralExp::LiteralType::Float;
-                const bool rightIsFloat = rightLit->type == Zeta::AST::LiteralExp::LiteralType::Float;
-                const bool leftIsNum = leftIsInt || leftIsFloat;
-                const bool rightIsNum = rightIsInt || rightIsFloat;
+                const bool left_is_int = left_lit->type == Zeta::AST::LiteralExp::LiteralType::Int;
+                const bool right_is_int = right_lit->type == Zeta::AST::LiteralExp::LiteralType::Int;
+                const bool left_is_float = left_lit->type == Zeta::AST::LiteralExp::LiteralType::Float;
+                const bool right_is_float = right_lit->type == Zeta::AST::LiteralExp::LiteralType::Float;
+                const bool left_is_num = left_is_int || left_is_float;
+                const bool right_is_num = right_is_int || right_is_float;
 
-                if(leftIsNum && rightIsNum){
-                    if(leftIsInt && rightIsInt){
-                        const int64_t leftVal = static_cast<const Zeta::AST::IntLitExp*>(leftLit)->value;
-                        const int64_t rightVal = static_cast<const Zeta::AST::IntLitExp*>(rightLit)->value;
-                        switch(binaryExp->op){
+                if(left_is_num && right_is_num){
+                    if(left_is_int && right_is_int){
+                        const int64_t left_val = static_cast<const Zeta::AST::IntLitExp*>(left_lit)->value;
+                        const int64_t right_val = static_cast<const Zeta::AST::IntLitExp*>(right_lit)->value;
+                        switch(binary_exp->op){
                             case Zeta::AST::BinaryExp::Op::Add:
-                                return makeInt(leftVal + rightVal);
+                                return make_int(left_val + right_val);
                             case Zeta::AST::BinaryExp::Op::Sub:
-                                return makeInt(leftVal - rightVal);
+                                return make_int(left_val - right_val);
                             case Zeta::AST::BinaryExp::Op::Mul:
-                                return makeInt(leftVal * rightVal);
+                                return make_int(left_val * right_val);
                             case Zeta::AST::BinaryExp::Op::Div:
-                                if(rightVal == 0){
-                                    REPORT_SEMANTIC_ERROR(binaryExp->line, binaryExp->column, "Division by zero");
+                                if(right_val == 0){
+                                    REPORT_SEMANTIC_ERROR(binary_exp->line, binary_exp->column, "Division by zero");
                                     return std::move(exp);
                                 }
-                                return makeInt(leftVal / rightVal);
+                                return make_int(left_val / right_val);
                             case Zeta::AST::BinaryExp::Op::Mod:
-                                if(rightVal == 0){
-                                    REPORT_SEMANTIC_ERROR(binaryExp->line, binaryExp->column, "Modulo by zero");
+                                if(right_val == 0){
+                                    REPORT_SEMANTIC_ERROR(binary_exp->line, binary_exp->column, "Modulo by zero");
                                     return std::move(exp);
                                 }
-                                return makeInt(leftVal % rightVal);
+                                return make_int(left_val % right_val);
                             case Zeta::AST::BinaryExp::Op::Eq:
-                                return makeBool(leftVal == rightVal);
+                                return make_bool(left_val == right_val);
                             case Zeta::AST::BinaryExp::Op::Neq:
-                                return makeBool(leftVal != rightVal);
+                                return make_bool(left_val != right_val);
                             case Zeta::AST::BinaryExp::Op::Lt:
-                                return makeBool(leftVal < rightVal);
+                                return make_bool(left_val < right_val);
                             case Zeta::AST::BinaryExp::Op::Gt:
-                                return makeBool(leftVal > rightVal);
+                                return make_bool(left_val > right_val);
                             case Zeta::AST::BinaryExp::Op::Leq:
-                                return makeBool(leftVal <= rightVal);
+                                return make_bool(left_val <= right_val);
                             case Zeta::AST::BinaryExp::Op::Geq:
-                                return makeBool(leftVal >= rightVal);
+                                return make_bool(left_val >= right_val);
                             case Zeta::AST::BinaryExp::Op::BitAnd:
-                                return makeInt(leftVal & rightVal);
+                                return make_int(left_val & right_val);
                             case Zeta::AST::BinaryExp::Op::BitOr:
-                                return makeInt(leftVal | rightVal);
+                                return make_int(left_val | right_val);
                             case Zeta::AST::BinaryExp::Op::BitXor:
-                                return makeInt(leftVal ^ rightVal);
+                                return make_int(left_val ^ right_val);
                             case Zeta::AST::BinaryExp::Op::Shl:
-                                return makeInt(leftVal << rightVal);
+                                return make_int(left_val << right_val);
                             case Zeta::AST::BinaryExp::Op::Shr:
-                                return makeInt(leftVal >> rightVal);
+                                return make_int(left_val >> right_val);
                             default:
                                 break;
                         }
                     } else {
-                        const double leftVal = leftIsFloat
-                            ? static_cast<const Zeta::AST::FloatLitExp*>(leftLit)->value
-                            : static_cast<const Zeta::AST::IntLitExp*>(leftLit)->value;
-                        const double rightVal = rightIsFloat
-                            ? static_cast<const Zeta::AST::FloatLitExp*>(rightLit)->value
-                            : static_cast<const Zeta::AST::IntLitExp*>(rightLit)->value;
-                        switch(binaryExp->op){
+                        const double left_val = left_is_float
+                            ? static_cast<const Zeta::AST::FloatLitExp*>(left_lit)->value
+                            : static_cast<const Zeta::AST::IntLitExp*>(left_lit)->value;
+                        const double right_val = right_is_float
+                            ? static_cast<const Zeta::AST::FloatLitExp*>(right_lit)->value
+                            : static_cast<const Zeta::AST::IntLitExp*>(right_lit)->value;
+                        switch(binary_exp->op){
                             case Zeta::AST::BinaryExp::Op::Add:
-                                return makeFloat(leftVal + rightVal);
+                                return make_float(left_val + right_val);
                             case Zeta::AST::BinaryExp::Op::Sub:
-                                return makeFloat(leftVal - rightVal);
+                                return make_float(left_val - right_val);
                             case Zeta::AST::BinaryExp::Op::Mul:
-                                return makeFloat(leftVal * rightVal);
+                                return make_float(left_val * right_val);
                             case Zeta::AST::BinaryExp::Op::Div:
-                                if(rightVal == 0.0){
-                                    REPORT_SEMANTIC_ERROR(binaryExp->line, binaryExp->column, "Division by zero");
+                                if(right_val == 0.0){
+                                    REPORT_SEMANTIC_ERROR(binary_exp->line, binary_exp->column, "Division by zero");
                                     return std::move(exp);
                                 }
-                                return makeFloat(leftVal / rightVal);
+                                return make_float(left_val / right_val);
                             case Zeta::AST::BinaryExp::Op::Eq:
-                                return makeBool(leftVal == rightVal);
+                                return make_bool(left_val == right_val);
                             case Zeta::AST::BinaryExp::Op::Neq:
-                                return makeBool(leftVal != rightVal);
+                                return make_bool(left_val != right_val);
                             case Zeta::AST::BinaryExp::Op::Lt:
-                                return makeBool(leftVal < rightVal);
+                                return make_bool(left_val < right_val);
                             case Zeta::AST::BinaryExp::Op::Gt:
-                                return makeBool(leftVal > rightVal);
+                                return make_bool(left_val > right_val);
                             case Zeta::AST::BinaryExp::Op::Leq:
-                                return makeBool(leftVal <= rightVal);
+                                return make_bool(left_val <= right_val);
                             case Zeta::AST::BinaryExp::Op::Geq:
-                                return makeBool(leftVal >= rightVal);
+                                return make_bool(left_val >= right_val);
                             default:
                                 break;
                         }
                     }
                 }
 
-                if(leftLit->type == Zeta::AST::LiteralExp::LiteralType::Str && rightLit->type == Zeta::AST::LiteralExp::LiteralType::Str){
-                    const auto& leftVal = static_cast<const Zeta::AST::StrLitExp*>(leftLit)->value;
-                    const auto& rightVal = static_cast<const Zeta::AST::StrLitExp*>(rightLit)->value;
-                    switch(binaryExp->op){
+                if(left_lit->type == Zeta::AST::LiteralExp::LiteralType::Str && right_lit->type == Zeta::AST::LiteralExp::LiteralType::Str){
+                    const auto& left_val = static_cast<const Zeta::AST::StrLitExp*>(left_lit)->value;
+                    const auto& right_val = static_cast<const Zeta::AST::StrLitExp*>(right_lit)->value;
+                    switch(binary_exp->op){
                         case Zeta::AST::BinaryExp::Op::Add:
-                            return makeStr(leftVal + rightVal);
+                            return make_str(left_val + right_val);
                         case Zeta::AST::BinaryExp::Op::Eq:
-                            return makeBool(leftVal == rightVal);
+                            return make_bool(left_val == right_val);
                         case Zeta::AST::BinaryExp::Op::Neq:
-                            return makeBool(leftVal != rightVal);
+                            return make_bool(left_val != right_val);
                         default:
                             break;
                     }
                 }
 
-                if(leftLit->type == Zeta::AST::LiteralExp::LiteralType::Bool && rightLit->type == Zeta::AST::LiteralExp::LiteralType::Bool){
-                    const bool leftVal = static_cast<const Zeta::AST::BoolLitExp*>(leftLit)->value;
-                    const bool rightVal = static_cast<const Zeta::AST::BoolLitExp*>(rightLit)->value;
-                    switch(binaryExp->op){
+                if(left_lit->type == Zeta::AST::LiteralExp::LiteralType::Bool && right_lit->type == Zeta::AST::LiteralExp::LiteralType::Bool){
+                    const bool left_val = static_cast<const Zeta::AST::BoolLitExp*>(left_lit)->value;
+                    const bool right_val = static_cast<const Zeta::AST::BoolLitExp*>(right_lit)->value;
+                    switch(binary_exp->op){
                         case Zeta::AST::BinaryExp::Op::Eq:
-                            return makeBool(leftVal == rightVal);
+                            return make_bool(left_val == right_val);
                         case Zeta::AST::BinaryExp::Op::Neq:
-                            return makeBool(leftVal != rightVal);
+                            return make_bool(left_val != right_val);
                         default:
                             break;
                     }
                 }
 
-                if(leftLit->type == Zeta::AST::LiteralExp::LiteralType::Null && rightLit->type == Zeta::AST::LiteralExp::LiteralType::Null){
-                    switch(binaryExp->op){
+                if(left_lit->type == Zeta::AST::LiteralExp::LiteralType::Null && right_lit->type == Zeta::AST::LiteralExp::LiteralType::Null){
+                    switch(binary_exp->op){
                         case Zeta::AST::BinaryExp::Op::Eq:
-                            return makeBool(true);
+                            return make_bool(true);
                         case Zeta::AST::BinaryExp::Op::Neq:
-                            return makeBool(false);
+                            return make_bool(false);
                         default:
                             break;
                     }
                 }
-                if(binaryExp->op == Zeta::AST::BinaryExp::Op::Eq) {
-                    return makeBool(false);
-                } else if(binaryExp->op == Zeta::AST::BinaryExp::Op::Neq) {
-                    return makeBool(true);
+                if(binary_exp->op == Zeta::AST::BinaryExp::Op::Eq) {
+                    return make_bool(false);
+                } else if(binary_exp->op == Zeta::AST::BinaryExp::Op::Neq) {
+                    return make_bool(true);
                 }
-                REPORT_SEMANTIC_ERROR(binaryExp->line, binaryExp->column, "Unsupported operand types for constant expression");
+                REPORT_SEMANTIC_ERROR(binary_exp->line, binary_exp->column, "Unsupported operand types for constant expression");
                 return std::move(exp);
             }
             return std::move(exp);
         }
         case Zeta::AST::Exp::ExpType::Unary: {
-            auto* unaryExp = static_cast<Zeta::AST::UnaryExp*>(exp.get());
-            if(unaryExp->operand->type == Zeta::AST::Exp::ExpType::Literal){
-                auto* literalExp = static_cast<Zeta::AST::LiteralExp*>(unaryExp->operand.get());
-                switch(unaryExp->op){
+            auto* unary_exp = static_cast<Zeta::AST::UnaryExp*>(exp.get());
+            if(unary_exp->operand->type == Zeta::AST::Exp::ExpType::Literal){
+                auto* literal_exp = static_cast<Zeta::AST::LiteralExp*>(unary_exp->operand.get());
+                switch(unary_exp->op){
                     case Zeta::AST::UnaryExp::Op::Neg:
-                        if(literalExp->type == Zeta::AST::LiteralExp::LiteralType::Int){
-                            return makeInt(-static_cast<const Zeta::AST::IntLitExp*>(literalExp)->value);
+                        if(literal_exp->type == Zeta::AST::LiteralExp::LiteralType::Int){
+                            return make_int(-static_cast<const Zeta::AST::IntLitExp*>(literal_exp)->value);
                         }
-                        if(literalExp->type == Zeta::AST::LiteralExp::LiteralType::Float){
-                            return makeFloat(-static_cast<const Zeta::AST::FloatLitExp*>(literalExp)->value);
+                        if(literal_exp->type == Zeta::AST::LiteralExp::LiteralType::Float){
+                            return make_float(-static_cast<const Zeta::AST::FloatLitExp*>(literal_exp)->value);
                         }
                         break;
                     case Zeta::AST::UnaryExp::Op::Not:
-                        return makeBool(!boolean(literalExp));
+                        return make_bool(!boolean(literal_exp));
                     case Zeta::AST::UnaryExp::Op::BitNot:
-                        if(literalExp->type == Zeta::AST::LiteralExp::LiteralType::Int){
-                            return makeInt(~static_cast<const Zeta::AST::IntLitExp*>(literalExp)->value);
+                        if(literal_exp->type == Zeta::AST::LiteralExp::LiteralType::Int){
+                            return make_int(~static_cast<const Zeta::AST::IntLitExp*>(literal_exp)->value);
                         }
                         break;
                     default:
                         break;
                 }
-                REPORT_SEMANTIC_ERROR(unaryExp->line, unaryExp->column, "Unsupported operand type for constant expression");
+                REPORT_SEMANTIC_ERROR(unary_exp->line, unary_exp->column, "Unsupported operand type for constant expression");
                 return std::move(exp);
             }
             return std::move(exp);
         }
         case Zeta::AST::Exp::ExpType::Array: {
-            auto* arrayExp = static_cast<Zeta::AST::ArrayExp*>(exp.get());
-            bool allLiteral = true;
-            for(const auto& elem : arrayExp->elements){
+            auto* array_exp = static_cast<Zeta::AST::ArrayExp*>(exp.get());
+            bool all_literal = true;
+            for(const auto& elem : array_exp->elements){
                 if(elem->type != Zeta::AST::Exp::ExpType::Literal){
-                    allLiteral = false;
+                    all_literal = false;
                     break;
                 }
             }
-            if(allLiteral){
+            if(all_literal){
                 auto out = std::make_unique<Zeta::AST::ArrayLitExp>();
                 out->line = line;
                 out->column = column;
-                for(auto& elem : arrayExp->elements){
+                for(auto& elem : array_exp->elements){
                     out->elements.push_back(std::unique_ptr<Zeta::AST::LiteralExp>(static_cast<Zeta::AST::LiteralExp*>(elem.release())));
                 }
                 return std::move(out);
@@ -548,19 +548,19 @@ std::unique_ptr<Zeta::AST::Exp> tryExpFold(std::unique_ptr<Zeta::AST::Exp> exp) 
             return std::move(exp);
         }
         case Zeta::AST::Exp::ExpType::Map: {
-            auto* mapExp = static_cast<Zeta::AST::MapExp*>(exp.get());
-            bool allLiteral = true;
-            for(const auto& entry : mapExp->entries){
+            auto* map_exp = static_cast<Zeta::AST::MapExp*>(exp.get());
+            bool all_literal = true;
+            for(const auto& entry : map_exp->entries){
                 if(entry.second->type != Zeta::AST::Exp::ExpType::Literal){
-                    allLiteral = false;
+                    all_literal = false;
                     break;
                 }
             }
-            if(allLiteral){
+            if(all_literal){
                 auto out = std::make_unique<Zeta::AST::MapLitExp>();
                 out->line = line;
                 out->column = column;
-                for(auto& entry : mapExp->entries){
+                for(auto& entry : map_exp->entries){
                     out->entries.emplace_back(std::move(entry.first), std::unique_ptr<Zeta::AST::LiteralExp>(static_cast<Zeta::AST::LiteralExp*>(entry.second.release())));
                 }
                 return std::move(out);

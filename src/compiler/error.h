@@ -25,18 +25,18 @@ class CompileErrorCollector {
 public:
     static CompileErrorCollector& get();
 
-    void addError(const CompileError& error);
-    bool hasErrors() const;
-    const std::vector<CompileError>& getErrors() const;
-    void printAll() const;
-    std::string getAllAsString() const;
+    void add_error(const CompileError& error);
+    bool has_errors() const;
+    const std::vector<CompileError>& errors() const;
+    void print_all() const;
+    std::string get_all_as_string() const;
     void clear();
 
 private:
     CompileErrorCollector() = default;
     ~CompileErrorCollector() = default;
 
-    std::vector<CompileError> errors;
+    std::vector<CompileError> errors_;
 };
 
 }
@@ -48,18 +48,18 @@ struct std::formatter<Zeta::CompileError> {
     }
     template <typename FormatContext>
     auto format(const Zeta::CompileError& error, FormatContext& ctx) const {
-        std::string typeStr;
+        std::string type_str;
         switch (error.type) {
-            case Zeta::CompileError::Type::Lexical: typeStr = "Lexical"; break;
-            case Zeta::CompileError::Type::Syntax: typeStr = "Syntax"; break;
-            case Zeta::CompileError::Type::Semantic: typeStr = "Semantic"; break;
-            case Zeta::CompileError::Type::System: typeStr = "System"; break;
+            case Zeta::CompileError::Type::Lexical: type_str = "Lexical"; break;
+            case Zeta::CompileError::Type::Syntax: type_str = "Syntax"; break;
+            case Zeta::CompileError::Type::Semantic: type_str = "Semantic"; break;
+            case Zeta::CompileError::Type::System: type_str = "System"; break;
         }
-        return std::format_to(ctx.out(), "[{} Error] Line {}, Column {}: {}", typeStr, error.line, error.column, error.message);
+        return std::format_to(ctx.out(), "[{} Error] Line {}, Column {}: {}", type_str, error.line, error.column, error.message);
     }
 };
 
-#define REPORT_LEXICAL_ERROR(line, column, msg, ...) Zeta::CompileErrorCollector::get().addError(Zeta::CompileError(Zeta::CompileError::Type::Lexical, line, column, std::format(msg, ##__VA_ARGS__)))
-#define REPORT_SYNTAX_ERROR(line, column, msg, ...) Zeta::CompileErrorCollector::get().addError(Zeta::CompileError(Zeta::CompileError::Type::Syntax, line, column, std::format(msg, ##__VA_ARGS__)))
-#define REPORT_SEMANTIC_ERROR(line, column, msg, ...) Zeta::CompileErrorCollector::get().addError(Zeta::CompileError(Zeta::CompileError::Type::Semantic, line, column, std::format(msg, ##__VA_ARGS__)))
-#define REPORT_SYSTEM_ERROR(msg, ...) Zeta::CompileErrorCollector::get().addError(Zeta::CompileError(Zeta::CompileError::Type::System, 0, 0, std::format(msg, ##__VA_ARGS__)))
+#define REPORT_LEXICAL_ERROR(line, column, msg, ...) Zeta::CompileErrorCollector::get().add_error(Zeta::CompileError(Zeta::CompileError::Type::Lexical, line, column, std::format(msg, ##__VA_ARGS__)))
+#define REPORT_SYNTAX_ERROR(line, column, msg, ...) Zeta::CompileErrorCollector::get().add_error(Zeta::CompileError(Zeta::CompileError::Type::Syntax, line, column, std::format(msg, ##__VA_ARGS__)))
+#define REPORT_SEMANTIC_ERROR(line, column, msg, ...) Zeta::CompileErrorCollector::get().add_error(Zeta::CompileError(Zeta::CompileError::Type::Semantic, line, column, std::format(msg, ##__VA_ARGS__)))
+#define REPORT_SYSTEM_ERROR(msg, ...) Zeta::CompileErrorCollector::get().add_error(Zeta::CompileError(Zeta::CompileError::Type::System, 0, 0, std::format(msg, ##__VA_ARGS__)))

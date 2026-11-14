@@ -18,7 +18,7 @@ void yyrestart(FILE*);
 
 namespace Zeta {
 
-std::unique_ptr<Module> compileModule(const std::string& path, std::string* outError){
+std::unique_ptr<Module> compile_module(const std::string& path, std::string* out_error){
     FILE* file = fopen(path.c_str(), "r");
     if(!file){
         REPORT_SYSTEM_ERROR("Failed to open file '{}'", path);
@@ -28,10 +28,10 @@ std::unique_ptr<Module> compileModule(const std::string& path, std::string* outE
         std::unique_ptr<AST::Program> root;
         Parser parser(root);
         parser.parse();
-        if(CompileErrorCollector::get().hasErrors()) goto ERROR;
+        if(CompileErrorCollector::get().has_errors()) goto ERROR;
         Translator translator;
         std::unique_ptr<Module> module = translator.translate(root.get());
-        if(CompileErrorCollector::get().hasErrors()) goto ERROR;
+        if(CompileErrorCollector::get().has_errors()) goto ERROR;
         module->name = std::filesystem::canonical(path).replace_extension("").string();
         fclose(file);
         return module;
@@ -41,10 +41,10 @@ std::unique_ptr<Module> compileModule(const std::string& path, std::string* outE
     if(file){
         fclose(file);
     }
-    if(outError){
-        *outError = CompileErrorCollector::get().getAllAsString();
+    if(out_error){
+        *out_error = CompileErrorCollector::get().get_all_as_string();
     }else{
-        CompileErrorCollector::get().printAll();
+        CompileErrorCollector::get().print_all();
     }
     CompileErrorCollector::get().clear();
     return nullptr;
@@ -52,17 +52,17 @@ std::unique_ptr<Module> compileModule(const std::string& path, std::string* outE
 
 struct FileHeader{
     char magic[4];
-    uint8_t versionMajor;
-    uint8_t versionMinor;
+    uint8_t version_major;
+    uint8_t version_minor;
     uint16_t flags; // reserved
 };
 
 // TODO: 统一大小端, 包括 bytecode 内部的 uint32_t
 
-void serializeModule(const Module* module, const std::string& path, std::string* outError){
+void serialize_module(const Module* module, const std::string& path, std::string* out_error){
     FILE* file = fopen(path.c_str(), "wb");
     if(!file){
-        if(outError) *outError = std::format("Failed to open file '{}' for writing", path);
+        if(out_error) *out_error = std::format("Failed to open file '{}' for writing", path);
         return;
     }
 
@@ -74,90 +74,90 @@ void serializeModule(const Module* module, const std::string& path, std::string*
         0
     };
     fwrite(&header.magic, sizeof(header.magic), 1, file);
-    fwrite(&header.versionMajor, sizeof(header.versionMajor), 1, file);
-    fwrite(&header.versionMinor, sizeof(header.versionMinor), 1, file);
+    fwrite(&header.version_major, sizeof(header.version_major), 1, file);
+    fwrite(&header.version_minor, sizeof(header.version_minor), 1, file);
     fwrite(&header.flags, sizeof(header.flags), 1, file);
 
     std::string name = std::filesystem::path(module->name).stem().string();
-    uint32_t nameLen = static_cast<uint32_t>(name.size());
-    fwrite(&nameLen, sizeof(nameLen), 1, file);
+    uint32_t name_len = static_cast<uint32_t>(name.size());
+    fwrite(&name_len, sizeof(name_len), 1, file);
     fwrite(name.data(), 1, name.size(), file);
 
-    std::vector<std::string> stringTable;
-    std::unordered_map<std::string, uint32_t> stringIndexMap;
-    auto getStringIndex = [&stringTable, &stringIndexMap](const std::string& str) -> uint32_t {
-        auto it = stringIndexMap.find(str);
-        if(it != stringIndexMap.end()){
+    std::vector<std::string> string_table;
+    std::unordered_map<std::string, uint32_t> string_index_map;
+    auto get_string_index = [&string_table, &string_index_map](const std::string& str) -> uint32_t {
+        auto it = string_index_map.find(str);
+        if(it != string_index_map.end()){
             return it->second;
         }else{
-            uint32_t index = static_cast<uint32_t>(stringTable.size());
-            stringTable.push_back(str);
-            stringIndexMap[str] = index;
+            uint32_t index = static_cast<uint32_t>(string_table.size());
+            string_table.push_back(str);
+            string_index_map[str] = index;
             return index;
         }
     };
 
     std::vector<uint8_t> buffer;
-    auto writeUint32 = [&buffer](uint32_t v){
+    auto write_uint32 = [&buffer](uint32_t v){
         buffer.resize(buffer.size() + 4);
         std::memcpy(buffer.data() + buffer.size() - 4, &v, 4);
     };
-    auto writeUint64 = [&buffer](uint64_t v){
+    auto write_uint64 = [&buffer](uint64_t v){
         buffer.resize(buffer.size() + 8);
         std::memcpy(buffer.data() + buffer.size() - 8, &v, 8);
     };
-    auto writeCompileValue = [&](auto&& self, const CompileValue& val) -> void {
+    auto write_compile_value = [&](auto&& self, const CompileValue& val) -> void {
         buffer.push_back(static_cast<uint8_t>(val.type));
         switch(val.type){
             case CompileValue::Type::Null:
                 break;
             case CompileValue::Type::Int:
-                writeUint64(std::bit_cast<uint64_t>(val.intValue));
+                write_uint64(std::bit_cast<uint64_t>(val.int_value));
                 break;
             case CompileValue::Type::Float:
-                writeUint64(std::bit_cast<uint64_t>(val.floatValue));
+                write_uint64(std::bit_cast<uint64_t>(val.float_value));
                 break;
             case CompileValue::Type::Bool:
-                buffer.push_back(val.boolValue ? 1 : 0);
+                buffer.push_back(val.bool_value ? 1 : 0);
                 break;
             case CompileValue::Type::String: {
-                uint32_t strIdx = getStringIndex(*val.strValue);
-                writeUint32(strIdx);
+                uint32_t str_idx = get_string_index(*val.str_value);
+                write_uint32(str_idx);
                 break;
             }
             case CompileValue::Type::Array: {
-                writeUint32(val.arrayValue->size());
-                for(const auto& elem : *val.arrayValue){
+                write_uint32(val.array_value->size());
+                for(const auto& elem : *val.array_value){
                     self(self, elem);
                 }
                 break;
             }
             case CompileValue::Type::Map: {
-                writeUint32(val.mapValue->size());
-                for(const auto& [key, value] : *val.mapValue){
-                    uint32_t keyIdx = getStringIndex(key);
-                    writeUint32(keyIdx);
+                write_uint32(val.map_value->size());
+                for(const auto& [key, value] : *val.map_value){
+                    uint32_t key_idx = get_string_index(key);
+                    write_uint32(key_idx);
                     self(self, value);
                 }
                 break;
             }
             case CompileValue::Type::Function: {
-                writeUint32(val.funcValue->protoIndex);
+                write_uint32(val.func_value->proto_index);
                 break;
             }
             case CompileValue::Type::Class: {
-                writeUint32(getStringIndex(val.classValue->name));
-                writeUint32(getStringIndex(val.classValue->base.first));
-                writeUint32(getStringIndex(val.classValue->base.second));
-                writeUint32(val.classValue->fields.size());
-                for(const auto& [fieldName, fieldVal] : val.classValue->fields){
-                    writeUint32(getStringIndex(fieldName));
-                    self(self, fieldVal);
+                write_uint32(get_string_index(val.class_value->name));
+                write_uint32(get_string_index(val.class_value->base.first));
+                write_uint32(get_string_index(val.class_value->base.second));
+                write_uint32(val.class_value->fields.size());
+                for(const auto& [field_name, field_val] : val.class_value->fields){
+                    write_uint32(get_string_index(field_name));
+                    self(self, field_val);
                 }
-                writeUint32(val.classValue->methods.size());
-                for(const auto& [methodName, methodVal] : val.classValue->methods){
-                    writeUint32(getStringIndex(methodName));
-                    writeUint32(methodVal.protoIndex);
+                write_uint32(val.class_value->methods.size());
+                for(const auto& [method_name, method_val] : val.class_value->methods){
+                    write_uint32(get_string_index(method_name));
+                    write_uint32(method_val.proto_index);
                 }
                 break;
             }
@@ -168,67 +168,67 @@ void serializeModule(const Module* module, const std::string& path, std::string*
     };
 
     // imports
-    writeUint32(static_cast<uint32_t>(module->imports.size()));
+    write_uint32(static_cast<uint32_t>(module->imports.size()));
     for(const auto& import : module->imports){
-        uint32_t strIdx = getStringIndex(import);
-        writeUint32(strIdx);
+        uint32_t str_idx = get_string_index(import);
+        write_uint32(str_idx);
     }
 
     // global symbols
-    writeUint32(static_cast<uint32_t>(module->globalSyms.size()));
-    for(const auto& [symName, sym] : module->globalSyms){
-        uint32_t strIdx = getStringIndex(symName);
-        writeUint32(strIdx);
+    write_uint32(static_cast<uint32_t>(module->global_syms.size()));
+    for(const auto& [sym_name, sym] : module->global_syms){
+        uint32_t str_idx = get_string_index(sym_name);
+        write_uint32(str_idx);
         buffer.push_back(static_cast<uint8_t>(sym.valid));
-        buffer.push_back(static_cast<uint8_t>(sym.isMutable));
-        writeCompileValue(writeCompileValue, sym.initValue);
-        writeUint32(static_cast<uint32_t>(sym.relocations.size()));
+        buffer.push_back(static_cast<uint8_t>(sym.is_mutable));
+        write_compile_value(write_compile_value, sym.init_value);
+        write_uint32(static_cast<uint32_t>(sym.relocations.size()));
         for(const auto& rel : sym.relocations){
-            writeUint32(rel.protoIndex);
-            writeUint32(rel.bytecodeOffset);
+            write_uint32(rel.proto_index);
+            write_uint32(rel.bytecode_offset);
         }
     }
 
     // external symbols
-    writeUint32(static_cast<uint32_t>(module->externalSyms.size()));
-    for(const auto& esym : module->externalSyms){
-        writeUint32(getStringIndex(esym.name));
-        writeUint32(getStringIndex(esym.moduleName));
-        writeUint32(static_cast<uint32_t>(esym.relocations.size()));
+    write_uint32(static_cast<uint32_t>(module->external_syms.size()));
+    for(const auto& esym : module->external_syms){
+        write_uint32(get_string_index(esym.name));
+        write_uint32(get_string_index(esym.module_name));
+        write_uint32(static_cast<uint32_t>(esym.relocations.size()));
         for(const auto& rel : esym.relocations){
-            writeUint32(rel.protoIndex);
-            writeUint32(rel.bytecodeOffset);
+            write_uint32(rel.proto_index);
+            write_uint32(rel.bytecode_offset);
         }
     }
 
     // protos
-    writeUint32(static_cast<uint32_t>(module->protos.size()));
+    write_uint32(static_cast<uint32_t>(module->protos.size()));
     for(const auto& proto : module->protos){
-        writeUint32(proto->index);
-        writeUint32(proto->arity);
-        writeUint32(proto->localCount);
-        writeUint32(proto->maxStackSize);
-        writeUint32(static_cast<uint32_t>(proto->bytecode.size()));
+        write_uint32(proto->index);
+        write_uint32(proto->arity);
+        write_uint32(proto->local_count);
+        write_uint32(proto->max_stack_size);
+        write_uint32(static_cast<uint32_t>(proto->bytecode.size()));
         buffer.resize(buffer.size() + proto->bytecode.size());
         std::memcpy(buffer.data() + buffer.size() - proto->bytecode.size(), proto->bytecode.data(), proto->bytecode.size());
-        writeUint32(static_cast<uint32_t>(proto->constants.size()));
+        write_uint32(static_cast<uint32_t>(proto->constants.size()));
         for(const auto& constant : proto->constants){
-            writeCompileValue(writeCompileValue, constant);
+            write_compile_value(write_compile_value, constant);
         }
-        writeUint32(static_cast<uint32_t>(proto->lineInfo.size()));
-        for(const auto& [offset, line] : proto->lineInfo){
-            writeUint32(offset);
-            writeUint32(line);
+        write_uint32(static_cast<uint32_t>(proto->line_info.size()));
+        for(const auto& [offset, line] : proto->line_info){
+            write_uint32(offset);
+            write_uint32(line);
         }
     }
 
     // string table
-    uint32_t stringTableSize = static_cast<uint32_t>(stringTable.size());
-    fwrite(&stringTableSize, sizeof(stringTableSize), 1, file);
-    for(const auto& str : stringTable){
-        uint32_t strLen = static_cast<uint32_t>(str.size());
-        fwrite(&strLen, sizeof(strLen), 1, file);
-        fwrite(str.data(), 1, strLen, file);
+    uint32_t string_table_size = static_cast<uint32_t>(string_table.size());
+    fwrite(&string_table_size, sizeof(string_table_size), 1, file);
+    for(const auto& str : string_table){
+        uint32_t str_len = static_cast<uint32_t>(str.size());
+        fwrite(&str_len, sizeof(str_len), 1, file);
+        fwrite(str.data(), 1, str_len, file);
     }
     fwrite(buffer.data(), 1, buffer.size(), file);
     fclose(file);
@@ -236,26 +236,26 @@ void serializeModule(const Module* module, const std::string& path, std::string*
 
 
 // TODO: 可能需要做更多越界检查, 目前选择信任待解析文件, 假设其在生成后未被篡改.
-std::unique_ptr<Module> deserializeModule(const std::string& path, std::string* outError){
+std::unique_ptr<Module> deserialize_module(const std::string& path, std::string* out_error){
     FILE* file = fopen(path.c_str(), "rb");
     if (!file) {
-        if (outError) *outError = std::format("Failed to open file '{}' for reading", path);
+        if (out_error) *out_error = std::format("Failed to open file '{}' for reading", path);
         return nullptr;
     }
     std::unique_ptr<Module> module = std::make_unique<Module>();
 
     fseek(file, 0, SEEK_END);
-    long fileSize = ftell(file);
+    long file_size = ftell(file);
     rewind(file);
-    uint8_t* buffer = static_cast<uint8_t*>(std::malloc(fileSize));
+    uint8_t* buffer = static_cast<uint8_t*>(std::malloc(file_size));
     if (!buffer) {
-        if (outError) *outError = std::format("Failed to allocate memory for reading file. This file[size: {}B] is too large.", fileSize);
+        if (out_error) *out_error = std::format("Failed to allocate memory for reading file. This file[size: {}B] is too large.", file_size);
         fclose(file);
         return nullptr;
     }
-    size_t readSize = fread(buffer, 1, fileSize, file);
-    if (readSize != static_cast<size_t>(fileSize)) {
-        if (outError) *outError = std::format("Failed to read file '{}'. Read {} bytes, expected {} bytes.", path, readSize, fileSize);
+    size_t read_size = fread(buffer, 1, file_size, file);
+    if (read_size != static_cast<size_t>(file_size)) {
+        if (out_error) *out_error = std::format("Failed to read file '{}'. Read {} bytes, expected {} bytes.", path, read_size, file_size);
         std::free(buffer);
         fclose(file);
         return nullptr;
@@ -267,47 +267,47 @@ std::unique_ptr<Module> deserializeModule(const std::string& path, std::string* 
     FileHeader header;
     std::memcpy(&header.magic, ptr, sizeof(header.magic));
     ptr += sizeof(header.magic);
-    std::memcpy(&header.versionMajor, ptr, sizeof(header.versionMajor));
-    ptr += sizeof(header.versionMajor);
-    std::memcpy(&header.versionMinor, ptr, sizeof(header.versionMinor));
-    ptr += sizeof(header.versionMinor);
+    std::memcpy(&header.version_major, ptr, sizeof(header.version_major));
+    ptr += sizeof(header.version_major);
+    std::memcpy(&header.version_minor, ptr, sizeof(header.version_minor));
+    ptr += sizeof(header.version_minor);
     std::memcpy(&header.flags, ptr, sizeof(header.flags));
     ptr += sizeof(header.flags);
     if(std::memcmp(header.magic, "zeta", 4) != 0){
-        if (outError) *outError = std::format("File '{}' is not a valid Zeta module. Invalid magic number.", path);
+        if (out_error) *out_error = std::format("File '{}' is not a valid Zeta module. Invalid magic number.", path);
         std::free(buffer);
         fclose(file);
         return nullptr;
     }
 
-    uint32_t nameLen;
-    std::memcpy(&nameLen, ptr, sizeof(nameLen));
-    ptr += sizeof(nameLen);
-    module->name = std::string(reinterpret_cast<const char*>(ptr), nameLen);
-    ptr += nameLen;
-    std::string fileName = std::filesystem::path(path).stem().string();
-    if(module->name != fileName){
-        if (outError) *outError = std::format("Module name '{}' does not match file name '{}'.", module->name, fileName);
+    uint32_t name_len;
+    std::memcpy(&name_len, ptr, sizeof(name_len));
+    ptr += sizeof(name_len);
+    module->name = std::string(reinterpret_cast<const char*>(ptr), name_len);
+    ptr += name_len;
+    std::string file_name = std::filesystem::path(path).stem().string();
+    if(module->name != file_name){
+        if (out_error) *out_error = std::format("Module name '{}' does not match file name '{}'.", module->name, file_name);
         std::free(buffer);
         fclose(file);
         return nullptr;
     }
 
     // string table
-    std::vector<std::string> stringTable;
-    uint32_t stringTableSize;
-    std::memcpy(&stringTableSize, ptr, sizeof(stringTableSize));
-    ptr += sizeof(stringTableSize);
-    stringTable.reserve(stringTableSize);
-    for (uint32_t i = 0; i < stringTableSize; ++i) {
-        uint32_t strLen;
-        std::memcpy(&strLen, ptr, sizeof(strLen));
-        ptr += sizeof(strLen);
-        stringTable.emplace_back(reinterpret_cast<const char*>(ptr), strLen);
-        ptr += strLen;
+    std::vector<std::string> string_table;
+    uint32_t string_table_size;
+    std::memcpy(&string_table_size, ptr, sizeof(string_table_size));
+    ptr += sizeof(string_table_size);
+    string_table.reserve(string_table_size);
+    for (uint32_t i = 0; i < string_table_size; ++i) {
+        uint32_t str_len;
+        std::memcpy(&str_len, ptr, sizeof(str_len));
+        ptr += sizeof(str_len);
+        string_table.emplace_back(reinterpret_cast<const char*>(ptr), str_len);
+        ptr += str_len;
     }
 
-    auto readCompileValue = [&ptr, &stringTable](auto&& self) -> CompileValue {
+    auto read_compile_value = [&ptr, &string_table](auto&& self) -> CompileValue {
         CompileValue val;
         CompileValue::Type type;
         std::memcpy(&type, ptr, sizeof(type));
@@ -316,54 +316,54 @@ std::unique_ptr<Module> deserializeModule(const std::string& path, std::string* 
             case CompileValue::Type::Null:
                 break;
             case CompileValue::Type::Int:{
-                int64_t intValue;
-                std::memcpy(&intValue, ptr, sizeof(intValue));
-                ptr += sizeof(intValue);
-                val = CompileValue(intValue);
+                int64_t int_value;
+                std::memcpy(&int_value, ptr, sizeof(int_value));
+                ptr += sizeof(int_value);
+                val = CompileValue(int_value);
                 break;
             }
             case CompileValue::Type::Float:{
-                double floatValue;
-                std::memcpy(&floatValue, ptr, sizeof(floatValue));
-                ptr += sizeof(floatValue);
-                val = CompileValue(floatValue);
+                double float_value;
+                std::memcpy(&float_value, ptr, sizeof(float_value));
+                ptr += sizeof(float_value);
+                val = CompileValue(float_value);
                 break;
             }
             case CompileValue::Type::Bool:{
-                bool boolValue = (*ptr++ != 0);
-                val = CompileValue(boolValue);
+                bool bool_value = (*ptr++ != 0);
+                val = CompileValue(bool_value);
                 break;
             }
             case CompileValue::Type::String:{
-                uint32_t strIdx;
-                std::memcpy(&strIdx, ptr, sizeof(strIdx));
-                ptr += sizeof(strIdx);
-                val = CompileValue(stringTable[strIdx]); 
+                uint32_t str_idx;
+                std::memcpy(&str_idx, ptr, sizeof(str_idx));
+                ptr += sizeof(str_idx);
+                val = CompileValue(string_table[str_idx]); 
                 break;
             }
             case CompileValue::Type::Array:{
-                uint32_t arraySize;
-                std::memcpy(&arraySize, ptr, sizeof(arraySize));
-                ptr += sizeof(arraySize);
+                uint32_t array_size;
+                std::memcpy(&array_size, ptr, sizeof(array_size));
+                ptr += sizeof(array_size);
                 auto arr = new std::vector<CompileValue>();
-                arr->reserve(arraySize);
-                for(uint32_t i = 0; i < arraySize; ++i){
+                arr->reserve(array_size);
+                for(uint32_t i = 0; i < array_size; ++i){
                     arr->push_back(self(self));
                 }
                 val = CompileValue(arr);
                 break;
             }
             case CompileValue::Type::Map:{
-                uint32_t mapSize;
-                std::memcpy(&mapSize, ptr, sizeof(mapSize));
-                ptr += sizeof(mapSize);
+                uint32_t map_size;
+                std::memcpy(&map_size, ptr, sizeof(map_size));
+                ptr += sizeof(map_size);
                 auto m = new std::vector<std::pair<std::string, CompileValue>>();
-                m->reserve(mapSize);
-                for(uint32_t i = 0; i < mapSize; ++i){
-                    uint32_t keyIdx;
-                    std::memcpy(&keyIdx, ptr, sizeof(keyIdx));
-                    ptr += sizeof(keyIdx);
-                    std::string key = stringTable[keyIdx];
+                m->reserve(map_size);
+                for(uint32_t i = 0; i < map_size; ++i){
+                    uint32_t key_idx;
+                    std::memcpy(&key_idx, ptr, sizeof(key_idx));
+                    ptr += sizeof(key_idx);
+                    std::string key = string_table[key_idx];
                     CompileValue value = self(self);
                     m->emplace_back(std::move(key), std::move(value));
                 }
@@ -371,47 +371,47 @@ std::unique_ptr<Module> deserializeModule(const std::string& path, std::string* 
                 break;
             }
             case CompileValue::Type::Function:{
-                uint32_t protoIndex;
-                std::memcpy(&protoIndex, ptr, sizeof(protoIndex));
-                ptr += sizeof(protoIndex);
-                auto func = new CompileFunction(protoIndex);
+                uint32_t proto_index;
+                std::memcpy(&proto_index, ptr, sizeof(proto_index));
+                ptr += sizeof(proto_index);
+                auto func = new CompileFunction(proto_index);
                 val = CompileValue(func);
                 break;
             }
             case CompileValue::Type::Class:{
                 CompileClass* cls = new CompileClass();
-                uint32_t nameIdx, baseFirstIdx, baseSecondIdx, fieldCount, methodCount;
-                std::memcpy(&nameIdx, ptr, sizeof(nameIdx));
-                ptr += sizeof(nameIdx);
-                cls->name = stringTable[nameIdx];
-                std::memcpy(&baseFirstIdx, ptr, sizeof(baseFirstIdx));
-                ptr += sizeof(baseFirstIdx);
-                std::memcpy(&baseSecondIdx, ptr, sizeof(baseSecondIdx));
-                ptr += sizeof(baseSecondIdx);
-                cls->base = {stringTable[baseFirstIdx], stringTable[baseSecondIdx]};
-                std::memcpy(&fieldCount, ptr, sizeof(fieldCount));
-                ptr += sizeof(fieldCount);
-                cls->fields.reserve(fieldCount);
-                for(uint32_t i = 0; i < fieldCount; ++i){
-                    uint32_t fieldNameIdx;
-                    std::memcpy(&fieldNameIdx, ptr, sizeof(fieldNameIdx));
-                    ptr += sizeof(fieldNameIdx);
-                    std::string fieldName = stringTable[fieldNameIdx];
-                    CompileValue fieldVal = self(self);
-                    cls->fields.emplace(std::move(fieldName), std::move(fieldVal));
+                uint32_t name_idx, base_first_idx, base_second_idx, field_count, method_count;
+                std::memcpy(&name_idx, ptr, sizeof(name_idx));
+                ptr += sizeof(name_idx);
+                cls->name = string_table[name_idx];
+                std::memcpy(&base_first_idx, ptr, sizeof(base_first_idx));
+                ptr += sizeof(base_first_idx);
+                std::memcpy(&base_second_idx, ptr, sizeof(base_second_idx));
+                ptr += sizeof(base_second_idx);
+                cls->base = {string_table[base_first_idx], string_table[base_second_idx]};
+                std::memcpy(&field_count, ptr, sizeof(field_count));
+                ptr += sizeof(field_count);
+                cls->fields.reserve(field_count);
+                for(uint32_t i = 0; i < field_count; ++i){
+                    uint32_t field_name_idx;
+                    std::memcpy(&field_name_idx, ptr, sizeof(field_name_idx));
+                    ptr += sizeof(field_name_idx);
+                    std::string field_name = string_table[field_name_idx];
+                    CompileValue field_val = self(self);
+                    cls->fields.emplace(std::move(field_name), std::move(field_val));
                 }
-                std::memcpy(&methodCount, ptr, sizeof(methodCount));
-                ptr += sizeof(methodCount);
-                cls->methods.reserve(methodCount);
-                for(uint32_t i = 0; i < methodCount; ++i){
-                    uint32_t methodNameIdx;
-                    std::memcpy(&methodNameIdx, ptr, sizeof(methodNameIdx));
-                    ptr += sizeof(methodNameIdx);
-                    std::string methodName = stringTable[methodNameIdx];
-                    uint32_t protoIndex;
-                    std::memcpy(&protoIndex, ptr, sizeof(protoIndex));
-                    ptr += sizeof(protoIndex);
-                    cls->methods.emplace(std::move(methodName), CompileFunction(protoIndex));
+                std::memcpy(&method_count, ptr, sizeof(method_count));
+                ptr += sizeof(method_count);
+                cls->methods.reserve(method_count);
+                for(uint32_t i = 0; i < method_count; ++i){
+                    uint32_t method_name_idx;
+                    std::memcpy(&method_name_idx, ptr, sizeof(method_name_idx));
+                    ptr += sizeof(method_name_idx);
+                    std::string method_name = string_table[method_name_idx];
+                    uint32_t proto_index;
+                    std::memcpy(&proto_index, ptr, sizeof(proto_index));
+                    ptr += sizeof(proto_index);
+                    cls->methods.emplace(std::move(method_name), CompileFunction(proto_index));
                 }
                 val = CompileValue(cls);
                 break;
@@ -424,119 +424,119 @@ std::unique_ptr<Module> deserializeModule(const std::string& path, std::string* 
 	};
 
     // imports
-    uint32_t importCount;
-    std::memcpy(&importCount, ptr, sizeof(importCount));
-    ptr += sizeof(importCount);
-    module->imports.reserve(importCount);
-    for (uint32_t i = 0; i < importCount; ++i) {
-        uint32_t strIdx;
-        std::memcpy(&strIdx, ptr, sizeof(strIdx));
-        module->imports.push_back(stringTable[strIdx]);
-        ptr += sizeof(strIdx);
+    uint32_t import_count;
+    std::memcpy(&import_count, ptr, sizeof(import_count));
+    ptr += sizeof(import_count);
+    module->imports.reserve(import_count);
+    for (uint32_t i = 0; i < import_count; ++i) {
+        uint32_t str_idx;
+        std::memcpy(&str_idx, ptr, sizeof(str_idx));
+        module->imports.push_back(string_table[str_idx]);
+        ptr += sizeof(str_idx);
     }
 
     // global symbols
-    uint32_t globalSymCount;
-    std::memcpy(&globalSymCount, ptr, sizeof(globalSymCount));
-    ptr += sizeof(globalSymCount);
-    module->globalSyms.reserve(globalSymCount);
-    for (uint32_t i = 0; i < globalSymCount; ++i) {
-        uint32_t strIdx;
-        std::memcpy(&strIdx, ptr, sizeof(strIdx));
-        std::string symName = stringTable[strIdx];
-        ptr += sizeof(strIdx);
+    uint32_t global_sym_count;
+    std::memcpy(&global_sym_count, ptr, sizeof(global_sym_count));
+    ptr += sizeof(global_sym_count);
+    module->global_syms.reserve(global_sym_count);
+    for (uint32_t i = 0; i < global_sym_count; ++i) {
+        uint32_t str_idx;
+        std::memcpy(&str_idx, ptr, sizeof(str_idx));
+        std::string sym_name = string_table[str_idx];
+        ptr += sizeof(str_idx);
 
         Symbol sym;
         sym.valid = *ptr++;
-        sym.isMutable = *ptr++;
-        sym.initValue = readCompileValue(readCompileValue);
-        uint32_t relocationsCount;
-        std::memcpy(&relocationsCount, ptr, sizeof(relocationsCount));
-        ptr += sizeof(relocationsCount);
-        sym.relocations.reserve(relocationsCount);
-        for (uint32_t j = 0; j < relocationsCount; ++j) {
+        sym.is_mutable = *ptr++;
+        sym.init_value = read_compile_value(read_compile_value);
+        uint32_t relocations_count;
+        std::memcpy(&relocations_count, ptr, sizeof(relocations_count));
+        ptr += sizeof(relocations_count);
+        sym.relocations.reserve(relocations_count);
+        for (uint32_t j = 0; j < relocations_count; ++j) {
             Pos pos;
-            std::memcpy(&pos.protoIndex, ptr, sizeof(pos.protoIndex));
-            ptr += sizeof(pos.protoIndex);
-            std::memcpy(&pos.bytecodeOffset, ptr, sizeof(pos.bytecodeOffset));
-            ptr += sizeof(pos.bytecodeOffset);
+            std::memcpy(&pos.proto_index, ptr, sizeof(pos.proto_index));
+            ptr += sizeof(pos.proto_index);
+            std::memcpy(&pos.bytecode_offset, ptr, sizeof(pos.bytecode_offset));
+            ptr += sizeof(pos.bytecode_offset);
             sym.relocations.push_back(pos);
         }
-        module->globalSyms.emplace(std::move(symName), std::move(sym));
+        module->global_syms.emplace(std::move(sym_name), std::move(sym));
     }
 
     // external symbols
-    uint32_t externalSymCount;
-    std::memcpy(&externalSymCount, ptr, sizeof(externalSymCount));
-    ptr += sizeof(externalSymCount);
-    module->externalSyms.reserve(externalSymCount);
-    for (uint32_t i = 0; i < externalSymCount; ++i) {
+    uint32_t external_sym_count;
+    std::memcpy(&external_sym_count, ptr, sizeof(external_sym_count));
+    ptr += sizeof(external_sym_count);
+    module->external_syms.reserve(external_sym_count);
+    for (uint32_t i = 0; i < external_sym_count; ++i) {
         ExtSymbol esym;
-        uint32_t nameIdx, moduleNameIdx;
-        std::memcpy(&nameIdx, ptr, sizeof(nameIdx));
-        ptr += sizeof(nameIdx);
-        std::memcpy(&moduleNameIdx, ptr, sizeof(moduleNameIdx));
-        ptr += sizeof(moduleNameIdx);
-        esym.name = stringTable[nameIdx];
-        esym.moduleName = stringTable[moduleNameIdx];
+        uint32_t name_idx, module_name_idx;
+        std::memcpy(&name_idx, ptr, sizeof(name_idx));
+        ptr += sizeof(name_idx);
+        std::memcpy(&module_name_idx, ptr, sizeof(module_name_idx));
+        ptr += sizeof(module_name_idx);
+        esym.name = string_table[name_idx];
+        esym.module_name = string_table[module_name_idx];
 
-        uint32_t relocationsCount;
-        std::memcpy(&relocationsCount, ptr, sizeof(relocationsCount));
-        ptr += sizeof(relocationsCount);
-        esym.relocations.reserve(relocationsCount);
-        for (uint32_t j = 0; j < relocationsCount; ++j) {
+        uint32_t relocations_count;
+        std::memcpy(&relocations_count, ptr, sizeof(relocations_count));
+        ptr += sizeof(relocations_count);
+        esym.relocations.reserve(relocations_count);
+        for (uint32_t j = 0; j < relocations_count; ++j) {
             Pos pos;
-            std::memcpy(&pos.protoIndex, ptr, sizeof(pos.protoIndex));
-            ptr += sizeof(pos.protoIndex);
-            std::memcpy(&pos.bytecodeOffset, ptr, sizeof(pos.bytecodeOffset));
-            ptr += sizeof(pos.bytecodeOffset);
+            std::memcpy(&pos.proto_index, ptr, sizeof(pos.proto_index));
+            ptr += sizeof(pos.proto_index);
+            std::memcpy(&pos.bytecode_offset, ptr, sizeof(pos.bytecode_offset));
+            ptr += sizeof(pos.bytecode_offset);
             esym.relocations.push_back(pos);
         }
-        module->externalSyms.push_back(std::move(esym));
+        module->external_syms.push_back(std::move(esym));
     }
 
     // protos
-    uint32_t protoCount;
-    std::memcpy(&protoCount, ptr, sizeof(protoCount));
-    ptr += sizeof(protoCount);
-    module->protos.reserve(protoCount);
-    for (uint32_t i = 0; i < protoCount; ++i) {
+    uint32_t proto_count;
+    std::memcpy(&proto_count, ptr, sizeof(proto_count));
+    ptr += sizeof(proto_count);
+    module->protos.reserve(proto_count);
+    for (uint32_t i = 0; i < proto_count; ++i) {
         auto proto = std::make_unique<Proto>();
         std::memcpy(&proto->index, ptr, sizeof(proto->index));
         ptr += sizeof(proto->index);
         std::memcpy(&proto->arity, ptr, sizeof(proto->arity));
         ptr += sizeof(proto->arity);
-        std::memcpy(&proto->localCount, ptr, sizeof(proto->localCount));
-        ptr += sizeof(proto->localCount);
-        std::memcpy(&proto->maxStackSize, ptr, sizeof(proto->maxStackSize));
-        ptr += sizeof(proto->maxStackSize);
+        std::memcpy(&proto->local_count, ptr, sizeof(proto->local_count));
+        ptr += sizeof(proto->local_count);
+        std::memcpy(&proto->max_stack_size, ptr, sizeof(proto->max_stack_size));
+        ptr += sizeof(proto->max_stack_size);
 
-        uint32_t bytecodeSize;
-        std::memcpy(&bytecodeSize, ptr, sizeof(bytecodeSize));
-        ptr += sizeof(bytecodeSize);
-        proto->bytecode.resize(bytecodeSize);
-        std::memcpy(proto->bytecode.data(), ptr, bytecodeSize);
-        ptr += bytecodeSize;
+        uint32_t bytecode_size;
+        std::memcpy(&bytecode_size, ptr, sizeof(bytecode_size));
+        ptr += sizeof(bytecode_size);
+        proto->bytecode.resize(bytecode_size);
+        std::memcpy(proto->bytecode.data(), ptr, bytecode_size);
+        ptr += bytecode_size;
 
-        uint32_t constantsCount;
-        std::memcpy(&constantsCount, ptr, sizeof(constantsCount));
-        ptr += sizeof(constantsCount);
-        proto->constants.reserve(constantsCount);
-        for (uint32_t j = 0; j < constantsCount; ++j) {
-            proto->constants.push_back(readCompileValue(readCompileValue));
+        uint32_t constants_count;
+        std::memcpy(&constants_count, ptr, sizeof(constants_count));
+        ptr += sizeof(constants_count);
+        proto->constants.reserve(constants_count);
+        for (uint32_t j = 0; j < constants_count; ++j) {
+            proto->constants.push_back(read_compile_value(read_compile_value));
         }
 
-        uint32_t lineInfoCount;
-        std::memcpy(&lineInfoCount, ptr, sizeof(lineInfoCount));
-        ptr += sizeof(lineInfoCount);
-        proto->lineInfo.reserve(lineInfoCount);
-        for (uint32_t j = 0; j < lineInfoCount; ++j) {
+        uint32_t line_info_count;
+        std::memcpy(&line_info_count, ptr, sizeof(line_info_count));
+        ptr += sizeof(line_info_count);
+        proto->line_info.reserve(line_info_count);
+        for (uint32_t j = 0; j < line_info_count; ++j) {
             uint32_t offset, line;
             std::memcpy(&offset, ptr, sizeof(offset));
             ptr += sizeof(offset);
             std::memcpy(&line, ptr, sizeof(line));
             ptr += sizeof(line);
-            proto->lineInfo.emplace_back(offset, line);
+            proto->line_info.emplace_back(offset, line);
         }
 
         module->protos.push_back(std::move(proto));
@@ -548,32 +548,32 @@ std::unique_ptr<Module> deserializeModule(const std::string& path, std::string* 
     return module;
 }
 
-static void printCompileValue(std::ostream& os, const CompileValue& val, int indent = 2) {
+static void print_compile_value(std::ostream& os, const CompileValue& val, int indent = 2) {
     std::string pad(indent, ' ');
     switch (val.type) {
         case CompileValue::Type::Null:
             os << "null";
             break;
         case CompileValue::Type::Int:
-            os << val.intValue;
+            os << val.int_value;
             break;
         case CompileValue::Type::Float:
-            os << val.floatValue;
+            os << val.float_value;
             break;
         case CompileValue::Type::Bool:
-            os << (val.boolValue ? "true" : "false");
+            os << (val.bool_value ? "true" : "false");
             break;
         case CompileValue::Type::String:
-            os << std::format("\"{}\"", *val.strValue);
+            os << std::format("\"{}\"", *val.str_value);
             break;
         case CompileValue::Type::Array:
             os << "[";
-            if (val.arrayValue && !val.arrayValue->empty()) {
+            if (val.array_value && !val.array_value->empty()) {
                 os << "\n";
-                for (size_t i = 0; i < val.arrayValue->size(); ++i) {
+                for (size_t i = 0; i < val.array_value->size(); ++i) {
                     os << pad << "  ";
-                    printCompileValue(os, (*val.arrayValue)[i], indent + 2);
-                    if (i + 1 < val.arrayValue->size()) os << ",";
+                    print_compile_value(os, (*val.array_value)[i], indent + 2);
+                    if (i + 1 < val.array_value->size()) os << ",";
                     os << "\n";
                 }
                 os << pad;
@@ -582,12 +582,12 @@ static void printCompileValue(std::ostream& os, const CompileValue& val, int ind
             break;
         case CompileValue::Type::Map:
             os << "{";
-            if (val.mapValue && !val.mapValue->empty()) {
+            if (val.map_value && !val.map_value->empty()) {
                 os << "\n";
-                for (size_t i = 0; i < val.mapValue->size(); ++i) {
-                    os << pad << "  " << (*val.mapValue)[i].first << ": ";
-                    printCompileValue(os, (*val.mapValue)[i].second, indent + 2);
-                    if (i + 1 < val.mapValue->size()) os << ",";
+                for (size_t i = 0; i < val.map_value->size(); ++i) {
+                    os << pad << "  " << (*val.map_value)[i].first << ": ";
+                    print_compile_value(os, (*val.map_value)[i].second, indent + 2);
+                    if (i + 1 < val.map_value->size()) os << ",";
                     os << "\n";
                 }
                 os << pad;
@@ -595,15 +595,15 @@ static void printCompileValue(std::ostream& os, const CompileValue& val, int ind
             os << "}";
             break;
         case CompileValue::Type::Function:
-            os << std::format("<function proto={}>", val.funcValue->protoIndex);
+            os << std::format("<function proto={}>", val.func_value->proto_index);
             break;
         case CompileValue::Type::Class:
-            os << std::format("<class {}>", val.classValue->name);
+            os << std::format("<class {}>", val.class_value->name);
             break;
     }
 }
 
-static const char* opcodeName(uint8_t op) {
+static const char* opcode_name(uint8_t op) {
     switch (static_cast<Opcode>(op)) {
         case Opcode::Nop:         return "Nop";
         case Opcode::LoadConst:   return "LoadConst";
@@ -649,7 +649,7 @@ static const char* opcodeName(uint8_t op) {
     }
 }
 
-static const char* builtinName(uint8_t id) {
+static const char* builtin_name(uint8_t id) {
     switch (static_cast<Builtin>(id)) {
         case Builtin::GetIter:  return "GetIter";
         case Builtin::IterNext: return "IterNext";
@@ -665,7 +665,7 @@ static const char* builtinName(uint8_t id) {
 }
 
 // TODO: 要更新
-void printModule(const Module *module, const std::string &path){
+void print_module(const Module *module, const std::string &path){
     std::ofstream ofs(path);
     if (!ofs) {
         std::cerr << std::format("Failed to open file for writing: {}\n", path);
@@ -682,17 +682,17 @@ void printModule(const Module *module, const std::string &path){
     ofs << "\n";
 
     // ── Global Symbols ──
-    ofs << std::format("Global Symbols ({}):\n", module->globalSyms.size());
-    for (const auto& [name, sym] : module->globalSyms) {
+    ofs << std::format("Global Symbols ({}):\n", module->global_syms.size());
+    for (const auto& [name, sym] : module->global_syms) {
         ofs << std::format("  {}: {{\n", name);
-        ofs << std::format("    mutable: {}\n", sym.isMutable);
+        ofs << std::format("    mutable: {}\n", sym.is_mutable);
         ofs << "    initValue: ";
-        printCompileValue(ofs, sym.initValue, 4);
+        print_compile_value(ofs, sym.init_value, 4);
         ofs << "\n";
         if (!sym.relocations.empty()) {
             ofs << std::format("    relocations ({}):\n", sym.relocations.size());
             for (const auto& pos : sym.relocations) {
-                ofs << std::format("      proto={}, offset={}\n", pos.protoIndex, pos.bytecodeOffset);
+                ofs << std::format("      proto={}, offset={}\n", pos.proto_index, pos.bytecode_offset);
             }
         }
         ofs << "  }\n";
@@ -700,11 +700,11 @@ void printModule(const Module *module, const std::string &path){
     ofs << "\n";
 
     // ── External Symbols ──
-    ofs << std::format("External Symbols ({}):\n", module->externalSyms.size());
-    for (const auto& esym : module->externalSyms) {
-        ofs << std::format("  {}.{}:\n", esym.moduleName.empty() ? "(any)" : esym.moduleName, esym.name);
+    ofs << std::format("External Symbols ({}):\n", module->external_syms.size());
+    for (const auto& esym : module->external_syms) {
+        ofs << std::format("  {}.{}:\n", esym.module_name.empty() ? "(any)" : esym.module_name, esym.name);
         for (const auto& pos : esym.relocations) {
-            ofs << std::format("    proto={}, offset={}\n", pos.protoIndex, pos.bytecodeOffset);
+            ofs << std::format("    proto={}, offset={}\n", pos.proto_index, pos.bytecode_offset);
         }
     }
     ofs << "\n";
@@ -714,14 +714,14 @@ void printModule(const Module *module, const std::string &path){
     for (const auto& proto : module->protos) {
         ofs << std::format("  Proto[{}]:\n", proto->index);
         ofs << std::format("    arity: {}\n", proto->arity);
-        ofs << std::format("    localCount: {}\n", proto->localCount);
-        ofs << std::format("    maxStackSize: {}\n", proto->maxStackSize);
+        ofs << std::format("    localCount: {}\n", proto->local_count);
+        ofs << std::format("    maxStackSize: {}\n", proto->max_stack_size);
 
         // Constants
         ofs << std::format("    constants ({}):\n", proto->constants.size());
         for (size_t i = 0; i < proto->constants.size(); ++i) {
             ofs << std::format("      [{}] ", i);
-            printCompileValue(ofs, proto->constants[i], 8);
+            print_compile_value(ofs, proto->constants[i], 8);
             ofs << "\n";
         }
 
@@ -731,7 +731,7 @@ void printModule(const Module *module, const std::string &path){
         const auto& bc = proto->bytecode;
         while (ip < bc.size()) {
             uint8_t op = bc[ip];
-            ofs << std::format("      {:04x}  {}", ip, opcodeName(op));
+            ofs << std::format("      {:04x}  {}", ip, opcode_name(op));
 
             switch (static_cast<Opcode>(op)) {
                 case Opcode::LoadConst:
@@ -764,15 +764,15 @@ void printModule(const Module *module, const std::string &path){
                 }
                 case Opcode::CallMethod: {
                     uint8_t cnt = bc[ip + 1];
-                    uint32_t nameIdx;
-                    std::memcpy(&nameIdx, &bc[ip + 2], 4);
-                    ofs << std::format(" argc={} nameIdx={}", cnt, nameIdx);
+                    uint32_t name_idx;
+                    std::memcpy(&name_idx, &bc[ip + 2], 4);
+                    ofs << std::format(" argc={} nameIdx={}", cnt, name_idx);
                     ip += 5;
                     break;
                 }
                 case Opcode::CallBuiltin: {
                     uint8_t id = bc[ip + 1];
-                    ofs << std::format(" {}", builtinName(id));
+                    ofs << std::format(" {}", builtin_name(id));
                     ip += 1;
                     break;
                 }

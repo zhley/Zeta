@@ -1,12 +1,12 @@
 // C++ interop test host (see tests/README.md, section "C++ 互操作测试").
 //
 // Links against zeta_core and exercises the public C++-host interop surface
-// declared in src/vm/vm.h: registerFunction / registerNativeClass /
-// registerNativeMethod / borrowUserData / call / callMethod / getLocal /
-// setLocal / internString / temp roots / stack ops / globals.
+// declared in src/vm/vm.h: register_function / register_native_class /
+// register_native_method / borrow_user_data / call / call_method / get_local /
+// set_local / intern_string / temp roots / stack ops / globals.
 //
 // Zeta-side scripts live next to this file as *.zt and are compiled via
-// compileModule; their path is resolved through the CPP_TEST_DIR macro set by
+// compile_module; their path is resolved through the CPP_TEST_DIR macro set by
 // tests/cpp/CMakeLists.txt, so the working directory does not matter.
 
 #include <cstdint>
@@ -33,98 +33,98 @@ void check(bool cond, const char* what) {
     }
 }
 
-void beginTest(const char* name) {
+void begin_test(const char* name) {
     std::cout << "== " << name << " ==\n";
 }
 
 // Errors are deliberately silenced: each test verifies outcomes through
 // check()/return values, and negative-path cases trigger errors on purpose.
 // TODO: 不要忽略错误
-void silentErrorHandler(const Zeta::VM::Error&) {}
+void silent_error_handler(const Zeta::VM::Error&) {}
 
-std::string scriptPath(const std::string& file) {
+std::string script_path(const std::string& file) {
     return std::string(CPP_TEST_DIR) + "/" + file;
 }
 
-std::unique_ptr<Zeta::Module> loadScript(Zeta::VM& vm, const std::string& file) {
+std::unique_ptr<Zeta::Module> load_script(Zeta::VM& vm, const std::string& file) {
     std::string error;
-    std::unique_ptr<Zeta::Module> module = Zeta::compileModule(scriptPath(file), &error);
+    std::unique_ptr<Zeta::Module> module = Zeta::compile_module(script_path(file), &error);
     if (!module) {
         check(false, ("compile " + file + ": " + error).c_str());
         return nullptr;
     }
-    vm.loadModule(module.get());
+    vm.load_module(module.get());
     return module;
 }
 
 // Call the module's main() (0 arguments).
 // NOTE: 本函数内部已弹出 main() 的返回值, 调用方不需要再 pop.
-void callMain(Zeta::VM& vm, const Zeta::Module& module) {
-    int mainIdx = vm.findGlobal(module.name, "main");
-    vm.push(vm.getGlobal(mainIdx));
+void call_main(Zeta::VM& vm, const Zeta::Module& module) {
+    int main_idx = vm.find_global(module.name, "main");
+    vm.push(vm.get_global(main_idx));
     vm.call(0);
     vm.pop();
 }
 
 // ---- native functions registered into the VM by the tests ----
 //
-// Args may be read with pop() (last-pushed first) or getLocal(i)
+// Args may be read with pop() (last-pushed first) or get_local(i)
 // (base[0] is the first pushed arg; for methods base[0] is `this`).
 
 // add(a, b) -> a + b
-void nativeAdd(Zeta::VM* vm, int argc) {
-    Zeta::Value a = vm->getLocal(0);
-    Zeta::Value b = vm->getLocal(1);
-    vm->push(Zeta::Value(a.intValue + b.intValue));
+void native_add(Zeta::VM* vm, int argc) {
+    Zeta::Value a = vm->get_local(0);
+    Zeta::Value b = vm->get_local(1);
+    vm->push(Zeta::Value(a.int_value + b.int_value));
 }
 
 // expect_eq(a, b): asserts Value equality (type + payload).
-void nativeExpectEq(Zeta::VM* vm, int argc) {
-    Zeta::Value a = vm->getLocal(0);
-    Zeta::Value b = vm->getLocal(1);
+void native_expect_eq(Zeta::VM* vm, int argc) {
+    Zeta::Value a = vm->get_local(0);
+    Zeta::Value b = vm->get_local(1);
     check(a == b, "expect_eq()");
     vm->push(Zeta::Value());
 }
 
-// mul(a, b) -> a * b; attached to a Zeta class by registerNativeMethod,
+// mul(a, b) -> a * b; attached to a Zeta class by register_native_method,
 // so argc = 实参个数 + 1 (this), and this is local 0.
-void nativeMul(Zeta::VM* vm, int argc) {
+void native_mul(Zeta::VM* vm, int argc) {
     check(argc == 3, "mul argc == 3 (this + a + b)");
-    Zeta::Value a = vm->getLocal(1);
-    Zeta::Value b = vm->getLocal(2);
+    Zeta::Value a = vm->get_local(1);
+    Zeta::Value b = vm->get_local(2);
     check(a.type == Zeta::Value::Type::Int && b.type == Zeta::Value::Type::Int,
           "mul 参数为 Int");
-    vm->push(Zeta::Value(a.intValue * b.intValue));
+    vm->push(Zeta::Value(a.int_value * b.int_value));
 }
 
-// ---- UserData / NativeType fixtures ----
+// ---- UserData / NativeClass fixtures ----
 
 struct HostPoint {
     int64_t x = 1;
     int64_t y = 2;
-    int64_t iterPos = 0; // protocol iterator cursor for _iter/_next
+    int64_t iter_pos = 0; // protocol iterator cursor for _iter/_next
 };
 
-// NativeType bound to a VM; field get pushes to the operand stack, field set
+// NativeClass bound to a VM; field get pushes to the operand stack, field set
 // receives the value as a parameter, methods run on a native frame
 // [this(UserData), args...]. Protocol names _equals/_iter/_next are invoked
 // by the VM for == / for-in.
 //
-// The VM owns the NativeType (registerNativeClass takes ownership) and also
+// The VM owns the NativeClass (register_native_class takes ownership) and also
 // owns the HostPoint instances created by create(), destroying them through
 // destroy() once the wrapping UserData becomes unreachable.
-class HostPointType : public Zeta::NativeType {
+class HostPointType : public Zeta::NativeClass {
 public:
-    explicit HostPointType(Zeta::VM* vm) : Zeta::NativeType("NativePoint", vm) {
-        nameX = vm->internString("x");
-        nameY = vm->internString("y");
-        nameGetX = vm->internString("get_x");
-        nameGetY = vm->internString("get_y");
-        nameSetX = vm->internString("set_x");
-        nameSum = vm->internString("sum");
-        nameEquals = vm->internString("_equals");
-        nameIter = vm->internString("_iter");
-        nameNext = vm->internString("_next");
+    explicit HostPointType(Zeta::VM* vm) : Zeta::NativeClass("NativePoint", vm) {
+        name_x_ = vm->intern_string("x");
+        name_y_ = vm->intern_string("y");
+        name_get_x_ = vm->intern_string("get_x");
+        name_get_y_ = vm->intern_string("get_y");
+        name_set_x_ = vm->intern_string("set_x");
+        name_sum_ = vm->intern_string("sum");
+        name_equals_ = vm->intern_string("_equals");
+        name_iter_ = vm->intern_string("_iter");
+        name_next_ = vm->intern_string("_next");
     }
 
     // Called by the VM for `NativePoint()` / `NativePoint(x, y)`.
@@ -132,8 +132,8 @@ public:
     void* create(const Zeta::Value* args, int argc) override {
         auto* p = new HostPoint();
         if (argc >= 2) {
-            if (args[0].type == Zeta::Value::Type::Int) p->x = args[0].intValue;
-            if (args[1].type == Zeta::Value::Type::Int) p->y = args[1].intValue;
+            if (args[0].type == Zeta::Value::Type::Int) p->x = args[0].int_value;
+            if (args[1].type == Zeta::Value::Type::Int) p->y = args[1].int_value;
         }
         ++created;
         return p;
@@ -144,114 +144,114 @@ public:
         delete static_cast<HostPoint*>(instance);
     }
 
-    void getField(void* instance, Zeta::String* fieldName) override {
+    void get_field(void* instance, Zeta::String* field_name) override {
         auto* p = static_cast<HostPoint*>(instance);
-        if (fieldName == nameX) {
-            vm->push(Zeta::Value(p->x));
-        } else if (fieldName == nameY) {
-            vm->push(Zeta::Value(p->y));
+        if (field_name == name_x_) {
+            vm_->push(Zeta::Value(p->x));
+        } else if (field_name == name_y_) {
+            vm_->push(Zeta::Value(p->y));
         } else {
-            vm->push(Zeta::Value::Error);
+            vm_->push(Zeta::Value::kError);
         }
     }
 
-    void setField(void* instance, Zeta::String* fieldName, const Zeta::Value& value) override {
+    void set_field(void* instance, Zeta::String* field_name, const Zeta::Value& value) override {
         auto* p = static_cast<HostPoint*>(instance);
         if (value.type != Zeta::Value::Type::Int) {
-            vm->reportError("HostPoint.setField: value must be Int");
+            vm_->report_error("HostPoint.setField: value must be Int");
             return;
         }
-        if (fieldName == nameX) {
-            p->x = value.intValue;
-        } else if (fieldName == nameY) {
-            p->y = value.intValue;
+        if (field_name == name_x_) {
+            p->x = value.int_value;
+        } else if (field_name == name_y_) {
+            p->y = value.int_value;
         } else {
-            vm->reportError("HostPoint.setField: unknown field");
+            vm_->report_error("HostPoint.setField: unknown field");
         }
     }
 
-    void callMethod(void* instance, Zeta::String* methodName, int argc) override {
+    void call_method(void* instance, Zeta::String* method_name, int argc) override {
         auto* p = static_cast<HostPoint*>(instance);
-        if (methodName == nameGetX) {
+        if (method_name == name_get_x_) {
             if (argc != 0) {
-                vm->reportError("HostPoint.get_x: argc must be 0");
-                vm->push(Zeta::Value::Error);
+                vm_->report_error("HostPoint.get_x: argc must be 0");
+                vm_->push(Zeta::Value::kError);
                 return;
             }
-            vm->push(Zeta::Value(p->x));
-        } else if (methodName == nameGetY) {
+            vm_->push(Zeta::Value(p->x));
+        } else if (method_name == name_get_y_) {
             if (argc != 0) {
-                vm->reportError("HostPoint.get_y: argc must be 0");
-                vm->push(Zeta::Value::Error);
+                vm_->report_error("HostPoint.get_y: argc must be 0");
+                vm_->push(Zeta::Value::kError);
                 return;
             }
-            vm->push(Zeta::Value(p->y));
-        } else if (methodName == nameSetX) {
+            vm_->push(Zeta::Value(p->y));
+        } else if (method_name == name_set_x_) {
             if (argc != 1) {
-                vm->reportError("HostPoint.set_x: argc must be 1 (v, excluding this)");
-                vm->push(Zeta::Value::Error);
+                vm_->report_error("HostPoint.set_x: argc must be 1 (v, excluding this)");
+                vm_->push(Zeta::Value::kError);
                 return;
             }
-            Zeta::Value v = vm->getLocal(1);
+            Zeta::Value v = vm_->get_local(1);
             if (v.type != Zeta::Value::Type::Int) {
-                vm->reportError("HostPoint.set_x: v must be Int");
-                vm->push(Zeta::Value::Error);
+                vm_->report_error("HostPoint.set_x: v must be Int");
+                vm_->push(Zeta::Value::kError);
                 return;
             }
-            p->x = v.intValue;
-            vm->push(Zeta::Value::Null);
-        } else if (methodName == nameSum) {
+            p->x = v.int_value;
+            vm_->push(Zeta::Value::kNull);
+        } else if (method_name == name_sum_) {
             if (argc != 0) {
-                vm->reportError("HostPoint.sum: argc must be 0");
-                vm->push(Zeta::Value::Error);
+                vm_->report_error("HostPoint.sum: argc must be 0");
+                vm_->push(Zeta::Value::kError);
                 return;
             }
-            vm->push(Zeta::Value(p->x + p->y));
-        } else if (methodName == nameEquals) {
+            vm_->push(Zeta::Value(p->x + p->y));
+        } else if (method_name == name_equals_) {
             // _equals(other) -> Bool; used by == / !=
             if (argc != 1) {
-                vm->reportError("HostPoint._equals: argc must be 1 (other, excluding this)");
-                vm->push(Zeta::Value::Error);
+                vm_->report_error("HostPoint._equals: argc must be 1 (other, excluding this)");
+                vm_->push(Zeta::Value::kError);
                 return;
             }
-            Zeta::Value other = vm->getLocal(1);
+            Zeta::Value other = vm_->get_local(1);
             bool eq = false;
-            if (other.isUserData()) {
-                auto* oud = static_cast<Zeta::UserData*>(other.ptrValue);
-                if (oud->getNativeType() == this) {
-                    auto* op = static_cast<HostPoint*>(oud->getData());
+            if (other.is_user_data()) {
+                auto* oud = static_cast<Zeta::UserData*>(other.ptr_value);
+                if (oud->native_class() == this) {
+                    auto* op = static_cast<HostPoint*>(oud->data());
                     eq = (p->x == op->x && p->y == op->y);
                 }
             }
-            vm->push(Zeta::Value(eq));
-        } else if (methodName == nameIter) {
+            vm_->push(Zeta::Value(eq));
+        } else if (method_name == name_iter_) {
             // _iter() -> this (iterates x then y)
             if (argc != 0) {
-                vm->reportError("HostPoint._iter: argc must be 0");
-                vm->push(Zeta::Value::Error);
+                vm_->report_error("HostPoint._iter: argc must be 0");
+                vm_->push(Zeta::Value::kError);
                 return;
             }
-            p->iterPos = 0;
-            vm->push(vm->getLocal(0));
-        } else if (methodName == nameNext) {
+            p->iter_pos = 0;
+            vm_->push(vm_->get_local(0));
+        } else if (method_name == name_next_) {
             // _next() -> Int or Error when exhausted
             if (argc != 0) {
-                vm->reportError("HostPoint._next: argc must be 0");
-                vm->push(Zeta::Value::Error);
+                vm_->report_error("HostPoint._next: argc must be 0");
+                vm_->push(Zeta::Value::kError);
                 return;
             }
-            if (p->iterPos == 0) {
-                p->iterPos = 1;
-                vm->push(Zeta::Value(p->x));
-            } else if (p->iterPos == 1) {
-                p->iterPos = 2;
-                vm->push(Zeta::Value(p->y));
+            if (p->iter_pos == 0) {
+                p->iter_pos = 1;
+                vm_->push(Zeta::Value(p->x));
+            } else if (p->iter_pos == 1) {
+                p->iter_pos = 2;
+                vm_->push(Zeta::Value(p->y));
             } else {
-                vm->push(Zeta::Value::Error);
+                vm_->push(Zeta::Value::kError);
             }
         } else {
-            vm->reportError("HostPoint: unknown method");
-            vm->push(Zeta::Value::Error);
+            vm_->report_error("HostPoint: unknown method");
+            vm_->push(Zeta::Value::kError);
         }
     }
 
@@ -259,53 +259,53 @@ public:
     int destroyed = 0; // destroy() 调用次数
 
 private:
-    Zeta::String* nameX = nullptr;
-    Zeta::String* nameY = nullptr;
-    Zeta::String* nameGetX = nullptr;
-    Zeta::String* nameGetY = nullptr;
-    Zeta::String* nameSetX = nullptr;
-    Zeta::String* nameSum = nullptr;
-    Zeta::String* nameEquals = nullptr;
-    Zeta::String* nameIter = nullptr;
-    Zeta::String* nameNext = nullptr;
+    Zeta::String* name_x_ = nullptr;
+    Zeta::String* name_y_ = nullptr;
+    Zeta::String* name_get_x_ = nullptr;
+    Zeta::String* name_get_y_ = nullptr;
+    Zeta::String* name_set_x_ = nullptr;
+    Zeta::String* name_sum_ = nullptr;
+    Zeta::String* name_equals_ = nullptr;
+    Zeta::String* name_iter_ = nullptr;
+    Zeta::String* name_next_ = nullptr;
 };
 
 // Registered native class index, shared with make_point() so Zeta scripts can
 // allocate *borrowed* UserData instances (host-owned HostPoint).
-int g_nativePointIndex = -1;
-std::vector<std::unique_ptr<HostPoint>> g_hostPoints;
+int g_native_point_index = -1;
+std::vector<std::unique_ptr<HostPoint>> g_host_points;
 
 // make_point() -> UserData(NativePoint) wrapping a fresh host-owned HostPoint{x=1,y=2}
-void nativeMakePoint(Zeta::VM* vm, int argc) {
+void native_make_point(Zeta::VM* vm, int argc) {
     auto pt = std::make_unique<HostPoint>();
     HostPoint* raw = pt.get();
-    g_hostPoints.push_back(std::move(pt));
-    if (g_nativePointIndex < 0) {
-        vm->reportError("make_point: NativePoint not registered");
-        vm->push(Zeta::Value::Error);
+    g_host_points.push_back(std::move(pt));
+    if (g_native_point_index < 0) {
+        vm->report_error("make_point: NativePoint not registered");
+        vm->push(Zeta::Value::kError);
         return;
     }
-    // borrowUserData() 从栈顶取 NativeClass, 结果压回栈顶作为返回值
-    vm->push(vm->getGlobal(g_nativePointIndex));
-    vm->borrowUserData(raw);
+    // borrow_user_data() 从栈顶取 NativeClass, 结果压回栈顶作为返回值
+    vm->push(vm->get_global(g_native_point_index));
+    vm->borrow_user_data(raw);
 }
 
 // 分配大对象 (> ZETA_GC_BIG_OBJECT) 直入老年代, 用于压出 full GC.
 // adopted UserData 的宿主数据只在 full GC 时回收, 因此测试需要真的触发它.
-void churnOldGeneration(Zeta::VM& vm, int rounds = 5000) {
+void churn_old_generation(Zeta::VM& vm, int rounds = 5000) {
     std::string big(1024, 'x');
     for (int i = 0; i < rounds; ++i) {
-        vm.newStrObj(big);
+        vm.new_str_obj(big);
         vm.pop();
     }
 }
 
 // ---- test cases ----
 
-void testStackOps() {
-    beginTest("stack ops (push/peek/pop)");
+void test_stack_ops() {
+    begin_test("stack ops (push/peek/pop)");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
+    vm.set_error_handler(silent_error_handler);
 
     vm.push(Zeta::Value(int64_t(10)));
     vm.push(Zeta::Value(int64_t(20)));
@@ -313,85 +313,85 @@ void testStackOps() {
     vm.push(Zeta::Value(int64_t(40)));
     vm.push(Zeta::Value(int64_t(50)));
 
-    check(vm.peek(-1)->intValue == 50, "peek(-1) == 50");
-    check(vm.peek(-2)->intValue == 40, "peek(-2) == 40");
-    check(vm.peek(-3)->intValue == 30, "peek(-3) == 30");
+    check(vm.peek(-1)->int_value == 50, "peek(-1) == 50");
+    check(vm.peek(-2)->int_value == 40, "peek(-2) == 40");
+    check(vm.peek(-3)->int_value == 30, "peek(-3) == 30");
 
-    check(vm.pop().intValue == 50, "pop() == 50");
+    check(vm.pop().int_value == 50, "pop() == 50");
 
     // pop(count) pops multiple values at once.
     vm.pop(2); // 弹出 40、30
-    check(vm.peek(-1)->intValue == 20, "pop(2) 后 peek(-1) == 20");
+    check(vm.peek(-1)->int_value == 20, "pop(2) 后 peek(-1) == 20");
 
     // push() returns the slot; it can be written in place.
     Zeta::Value* slot = vm.push(Zeta::Value(int64_t(5)));
     *slot = Zeta::Value(int64_t(7));
-    check(vm.peek(-1)->intValue == 7, "push() 返回槽位可原地改写");
+    check(vm.peek(-1)->int_value == 7, "push() 返回槽位可原地改写");
     vm.pop(3);
 }
 
-void testInternString() {
-    beginTest("internString");
+void test_intern_string() {
+    begin_test("internString");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
+    vm.set_error_handler(silent_error_handler);
 
-    Zeta::String* a = vm.internString("abc");
-    Zeta::String* b = vm.internString("abc");
+    Zeta::String* a = vm.intern_string("abc");
+    Zeta::String* b = vm.intern_string("abc");
     check(a == b, "internString 相同内容返回同一指针");
-    check(std::string(a->getData(), a->getLength()) == "abc", "internString 内容正确");
+    check(std::string(a->data(), a->length()) == "abc", "internString 内容正确");
 
-    vm.newStrObj("abc");
-    Zeta::Value strObjVal = vm.pop();
-    auto* strObj = static_cast<Zeta::StrObj*>(strObjVal.ptrValue);
-    Zeta::String* c = vm.internString(strObj);
+    vm.new_str_obj("abc");
+    Zeta::Value str_obj_val = vm.pop();
+    auto* str_obj = static_cast<Zeta::StrObj*>(str_obj_val.ptr_value);
+    Zeta::String* c = vm.intern_string(str_obj);
     check(c == a, "internString(StrObj*) 与 internString(str) 返回同一指针");
 }
 
-void testNewObjects() {
-    beginTest("newArray / newMap / newStrObj");
+void test_new_objects() {
+    begin_test("newArray / newMap / newStrObj");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
+    vm.set_error_handler(silent_error_handler);
 
-    vm.newArray();
+    vm.new_array();
     Zeta::Value arr = vm.pop();
     check(arr.type == Zeta::Value::Type::Object &&
-              arr.ptrValue->getType() == Zeta::Object::Type::Array,
+              arr.ptr_value->type() == Zeta::Object::Type::Array,
           "newArray() 类型为 Array");
-    check(static_cast<Zeta::Array*>(arr.ptrValue)->getSize() == 0, "newArray() 大小为 0");
+    check(static_cast<Zeta::Array*>(arr.ptr_value)->size() == 0, "newArray() 大小为 0");
 
-    vm.newArray(5);
+    vm.new_array(5);
     Zeta::Value arr5 = vm.pop();
     check(arr5.type == Zeta::Value::Type::Object &&
-              arr5.ptrValue->getType() == Zeta::Object::Type::Array,
+              arr5.ptr_value->type() == Zeta::Object::Type::Array,
           "newArray(5) 类型为 Array");
-    check(static_cast<Zeta::Array*>(arr5.ptrValue)->getSize() == 5, "newArray(5) 大小为 5");
+    check(static_cast<Zeta::Array*>(arr5.ptr_value)->size() == 5, "newArray(5) 大小为 5");
 
-    vm.newMap();
+    vm.new_map();
     Zeta::Value map = vm.pop();
     check(map.type == Zeta::Value::Type::Object &&
-              map.ptrValue->getType() == Zeta::Object::Type::Map,
+              map.ptr_value->type() == Zeta::Object::Type::Map,
           "newMap() 类型为 Map");
 
-    vm.newStrObj("hello");
+    vm.new_str_obj("hello");
     Zeta::Value str = vm.pop();
     check(str.type == Zeta::Value::Type::Object &&
-              str.ptrValue->getType() == Zeta::Object::Type::StrObj,
+              str.ptr_value->type() == Zeta::Object::Type::StrObj,
           "newStrObj() 类型为 StrObj");
-    auto* strObj = static_cast<Zeta::StrObj*>(str.ptrValue);
-    check(std::string(strObj->getData(), strObj->getLength()) == "hello",
+    auto* str_obj = static_cast<Zeta::StrObj*>(str.ptr_value);
+    check(std::string(str_obj->data(), str_obj->length()) == "hello",
           "newStrObj() 内容正确");
 }
 
-void testRegisterFunctionCppCall() {
-    beginTest("registerFunction + C++ 调用");
+void test_register_function_cpp_call() {
+    begin_test("registerFunction + C++ 调用");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
+    vm.set_error_handler(silent_error_handler);
 
-    int idx = vm.registerFunction("add", nativeAdd);
+    int idx = vm.register_native_function("add", native_add);
     check(idx >= 0, "registerFunction 返回有效索引");
-    check(vm.findGlobal("", "add") == idx, "findGlobal 返回相同索引");
+    check(vm.find_global("", "add") == idx, "findGlobal 返回相同索引");
 
-    Zeta::Value fn = vm.getGlobal(idx);
+    Zeta::Value fn = vm.get_global(idx);
     check(fn.type == Zeta::Value::Type::NativeFunc, "getGlobal 返回 NativeFunc");
 
     vm.push(Zeta::Value(int64_t(2)));
@@ -399,180 +399,180 @@ void testRegisterFunctionCppCall() {
     vm.push(fn);
     vm.call(2);
     Zeta::Value result = vm.pop();
-    check(result.type == Zeta::Value::Type::Int && result.intValue == 5,
+    check(result.type == Zeta::Value::Type::Int && result.int_value == 5,
           "C++ 调用 add(2,3) == 5");
 }
 
-void testRegisterNativeClassCppCall() {
-    beginTest("registerNativeClass + C++ 调用");
+void test_register_native_class_cpp_call() {
+    begin_test("registerNativeClass + C++ 调用");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
+    vm.set_error_handler(silent_error_handler);
 
     auto type = std::make_unique<HostPointType>(&vm);
-    HostPointType* typePtr = type.get();
-    int idx = vm.registerNativeClass(std::move(type));
+    HostPointType* type_ptr = type.get();
+    int idx = vm.register_native_class(std::move(type));
     check(idx >= 0, "registerNativeClass 返回有效索引");
-    check(vm.findGlobal("", "NativePoint") == idx, "findGlobal 返回相同索引");
+    check(vm.find_global("", "NativePoint") == idx, "findGlobal 返回相同索引");
 
-    Zeta::Value cls = vm.getGlobal(idx);
+    Zeta::Value cls = vm.get_global(idx);
     check(cls.type == Zeta::Value::Type::NativeClass, "getGlobal 返回 NativeClass");
     check(static_cast<bool>(cls), "NativeClass 真值为 true");
 
     // 无参构造: 使用 create() 的默认值
     vm.push(cls);
-    vm.newInstance(0);
-    Zeta::Value udVal = vm.pop();
-    check(udVal.isUserData(), "newInstance(0) 产出 UserData");
-    auto* ud = static_cast<Zeta::UserData*>(udVal.ptrValue);
-    check(ud->isAdopted(), "newInstance 产出的 UserData 为 adopted");
-    check(ud->getNativeType() == typePtr, "getNativeType() 返回注册的类型");
-    check(static_cast<HostPoint*>(ud->getData())->x == 1, "默认 x == 1");
-    check(static_cast<HostPoint*>(ud->getData())->y == 2, "默认 y == 2");
+    vm.new_instance(0);
+    Zeta::Value ud_val = vm.pop();
+    check(ud_val.is_user_data(), "newInstance(0) 产出 UserData");
+    auto* ud = static_cast<Zeta::UserData*>(ud_val.ptr_value);
+    check(ud->is_adopted(), "newInstance 产出的 UserData 为 adopted");
+    check(ud->native_class() == type_ptr, "getNativeType() 返回注册的类型");
+    check(static_cast<HostPoint*>(ud->data())->x == 1, "默认 x == 1");
+    check(static_cast<HostPoint*>(ud->data())->y == 2, "默认 y == 2");
 
-    vm.push(udVal);
-    vm.callMethod("get_x", 0);
+    vm.push(ud_val);
+    vm.call_method("get_x", 0);
     Zeta::Value x = vm.pop();
-    check(x.type == Zeta::Value::Type::Int && x.intValue == 1, "callMethod get_x == 1");
+    check(x.type == Zeta::Value::Type::Int && x.int_value == 1, "callMethod get_x == 1");
 
     // 带参构造: NativePoint(5, 6)
     vm.push(Zeta::Value(int64_t(5)));
     vm.push(Zeta::Value(int64_t(6)));
     vm.push(cls);
-    vm.newInstance(2);
-    Zeta::Value ud2Val = vm.pop();
-    auto* ud2 = static_cast<Zeta::UserData*>(ud2Val.ptrValue);
-    check(static_cast<HostPoint*>(ud2->getData())->x == 5, "newInstance(2) 传入 x == 5");
-    check(static_cast<HostPoint*>(ud2->getData())->y == 6, "newInstance(2) 传入 y == 6");
+    vm.new_instance(2);
+    Zeta::Value ud2_val = vm.pop();
+    auto* ud2 = static_cast<Zeta::UserData*>(ud2_val.ptr_value);
+    check(static_cast<HostPoint*>(ud2->data())->x == 5, "newInstance(2) 传入 x == 5");
+    check(static_cast<HostPoint*>(ud2->data())->y == 6, "newInstance(2) 传入 y == 6");
 
-    // call() 只接受函数值: 类(含 NativeClass)不通过 call() 创建对象, 该语义由 newInstance 承担
+    // call() 只接受函数值: 类(含 NativeClass)不通过 call() 创建对象, 该语义由 new_instance 承担
     vm.push(Zeta::Value(int64_t(7)));
     vm.push(Zeta::Value(int64_t(8)));
     vm.push(cls);
     vm.call(2);
-    bool callRejected = vm.pop().type == Zeta::Value::Type::Error;
+    bool call_rejected = vm.pop().type == Zeta::Value::Type::Error;
     vm.pop(2); // 失败路径不清理实参
-    check(callRejected, "call() 传入 NativeClass 值 -> Error");
-    check(typePtr->created == 2, "call() 失败时不会调用 create()");
+    check(call_rejected, "call() 传入 NativeClass 值 -> Error");
+    check(type_ptr->created == 2, "call() 失败时不会调用 create()");
 }
 
-void testRegisterNativeMethod() {
-    beginTest("registerNativeMethod + Zeta/C++ 调用");
+void test_register_native_method() {
+    begin_test("registerNativeMethod + Zeta/C++ 调用");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
-    vm.registerFunction("expect_eq", nativeExpectEq);
+    vm.set_error_handler(silent_error_handler);
+    vm.register_native_function("expect_eq", native_expect_eq);
 
-    auto module = loadScript(vm, "zeta_class.zt");
+    auto module = load_script(vm, "zeta_class.zt");
     if (!module) return;
 
-    int clsIdx = vm.findGlobal(module->name, "Calc");
-    check(clsIdx >= 0, "findGlobal Calc");
+    int cls_idx = vm.find_global(module->name, "Calc");
+    check(cls_idx >= 0, "findGlobal Calc");
 
-    // 挂载原生方法: 调用前先把 Class 压栈, registerNativeMethod 会弹出它
-    vm.push(vm.getGlobal(clsIdx));
-    vm.registerNativeMethod("mul", nativeMul);
+    // 挂载原生方法: 调用前先把 Class 压栈, register_native_method 会弹出它
+    vm.push(vm.get_global(cls_idx));
+    vm.register_native_method("mul", native_mul);
 
     // 脚本 main() 内部通过 `c.mul(6, 7)` 调用刚挂载的原生方法
-    callMain(vm, *module);
+    call_main(vm, *module);
 
-    // C++ 侧直接调用: 先压参数, 再压实例, 最后 callMethod
+    // C++ 侧直接调用: 先压参数, 再压实例, 最后 call_method
     vm.push(Zeta::Value(int64_t(9)));
     vm.push(Zeta::Value(int64_t(4)));
-    vm.push(vm.getGlobal(clsIdx));
-    vm.newInstance(0);
-    vm.callMethod("mul", 2);
+    vm.push(vm.get_global(cls_idx));
+    vm.new_instance(0);
+    vm.call_method("mul", 2);
     Zeta::Value result = vm.pop();
-    check(result.type == Zeta::Value::Type::Int && result.intValue == 36,
+    check(result.type == Zeta::Value::Type::Int && result.int_value == 36,
           "Calc.mul(9,4) == 36");
 
     // 栈顶不是 Class 时报错, 不崩溃
     vm.push(Zeta::Value(int64_t(1)));
-    vm.registerNativeMethod("mul", nativeMul);
+    vm.register_native_method("mul", native_mul);
 }
 
-// swap_locals(a, b): reads both args via getLocal, writes them back with setLocal, returns a-b.
-void nativeSwapLocals(Zeta::VM* vm, int argc) {
+// swap_locals(a, b): reads both args via get_local, writes them back with set_local, returns a-b.
+void native_swap_locals(Zeta::VM* vm, int argc) {
     check(argc == 2, "swap_locals argc == 2");
-    Zeta::Value a = vm->getLocal(0);
-    Zeta::Value b = vm->getLocal(1);
-    vm->setLocal(0, b);
-    vm->setLocal(1, a);
-    vm->push(Zeta::Value(a.intValue - b.intValue));
+    Zeta::Value a = vm->get_local(0);
+    Zeta::Value b = vm->get_local(1);
+    vm->set_local(0, b);
+    vm->set_local(1, a);
+    vm->push(Zeta::Value(a.int_value - b.int_value));
 }
 
-void testGetSetLocal() {
-    beginTest("getLocal / setLocal");
+void test_get_set_local() {
+    begin_test("getLocal / setLocal");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
+    vm.set_error_handler(silent_error_handler);
 
-    int idx = vm.registerFunction("swap_locals", nativeSwapLocals);
+    int idx = vm.register_native_function("swap_locals", native_swap_locals);
     check(idx >= 0, "registerFunction swap_locals");
 
     vm.push(Zeta::Value(int64_t(3)));
     vm.push(Zeta::Value(int64_t(10)));
-    vm.push(vm.getGlobal(idx));
+    vm.push(vm.get_global(idx));
     vm.call(2);
     Zeta::Value result = vm.pop();
-    check(result.type == Zeta::Value::Type::Int && result.intValue == -7,
+    check(result.type == Zeta::Value::Type::Int && result.int_value == -7,
           "swap_locals(3,10) 返回 a-b == -7");
 
     // After the call the native frame is gone; caller frame is intact.
     vm.push(Zeta::Value(int64_t(1)));
-    check(vm.peek(-1)->intValue == 1, "原生帧弹出后调用方栈帧仍可用");
+    check(vm.peek(-1)->int_value == 1, "原生帧弹出后调用方栈帧仍可用");
     vm.pop();
 }
 
-void testBorrowedUserDataCpp() {
-    beginTest("borrowed UserData / NativeType (C++ 侧)");
+void test_borrowed_user_data_cpp() {
+    begin_test("borrowed UserData / NativeType (C++ 侧)");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
+    vm.set_error_handler(silent_error_handler);
 
     auto type = std::make_unique<HostPointType>(&vm);
-    HostPointType* typePtr = type.get();
-    int idx = vm.registerNativeClass(std::move(type));
+    HostPointType* type_ptr = type.get();
+    int idx = vm.register_native_class(std::move(type));
     HostPoint pt{3, 4};
 
-    vm.push(vm.getGlobal(idx));
-    vm.borrowUserData(&pt);
-    Zeta::Value udVal = vm.pop();
-    check(udVal.isUserData(), "borrowUserData 结果 isUserData()");
-    check(udVal.type == Zeta::Value::Type::Object &&
-              udVal.ptrValue->getType() == Zeta::Object::Type::UserData,
+    vm.push(vm.get_global(idx));
+    vm.borrow_user_data(&pt);
+    Zeta::Value ud_val = vm.pop();
+    check(ud_val.is_user_data(), "borrowUserData 结果 isUserData()");
+    check(ud_val.type == Zeta::Value::Type::Object &&
+              ud_val.ptr_value->type() == Zeta::Object::Type::UserData,
           "borrowUserData 类型为 UserData");
-    check(static_cast<bool>(udVal), "UserData 真值为 true");
+    check(static_cast<bool>(ud_val), "UserData 真值为 true");
 
-    auto udOpt = udVal.as<Zeta::UserData*>();
-    check(udOpt.has_value(), "Value::as<UserData*>()");
-    check(udOpt && (*udOpt)->getData() == &pt, "getData() 返回宿主指针");
-    check(udOpt && (*udOpt)->getNativeType() == typePtr, "getNativeType() 返回类型");
-    check(udOpt && !(*udOpt)->isAdopted(), "borrowUserData 产出非 adopted UserData");
+    auto ud_opt = ud_val.as<Zeta::UserData*>();
+    check(ud_opt.has_value(), "Value::as<UserData*>()");
+    check(ud_opt && (*ud_opt)->data() == &pt, "getData() 返回宿主指针");
+    check(ud_opt && (*ud_opt)->native_class() == type_ptr, "getNativeType() 返回类型");
+    check(ud_opt && !(*ud_opt)->is_adopted(), "borrowUserData 产出非 adopted UserData");
 
     // Field get via UserData wrapper (result pushed on current frame stack).
-    if (udOpt) {
-        (*udOpt)->getField(vm.internString("x"));
+    if (ud_opt) {
+        (*ud_opt)->get_field(vm.intern_string("x"));
         Zeta::Value x = vm.pop();
-        check(x.type == Zeta::Value::Type::Int && x.intValue == 3, "getField(x) == 3");
+        check(x.type == Zeta::Value::Type::Int && x.int_value == 3, "getField(x) == 3");
 
-        (*udOpt)->setField(vm.internString("x"), Zeta::Value(int64_t(30)));
+        (*ud_opt)->set_field(vm.intern_string("x"), Zeta::Value(int64_t(30)));
         check(pt.x == 30, "setField 直接写入宿主数据");
-        (*udOpt)->getField(vm.internString("x"));
+        (*ud_opt)->get_field(vm.intern_string("x"));
         x = vm.pop();
-        check(x.intValue == 30, "getField 读回 30");
+        check(x.int_value == 30, "getField 读回 30");
     }
 
-    // callMethod via VM (independent native frame).
-    vm.push(udVal);
-    vm.callMethod("get_y", 0);
+    // call_method via VM (independent native frame).
+    vm.push(ud_val);
+    vm.call_method("get_y", 0);
     Zeta::Value y = vm.pop();
-    check(y.type == Zeta::Value::Type::Int && y.intValue == 4, "callMethod get_y == 4");
+    check(y.type == Zeta::Value::Type::Int && y.int_value == 4, "callMethod get_y == 4");
 
-    vm.push(udVal);
-    vm.callMethod("sum", 0);
+    vm.push(ud_val);
+    vm.call_method("sum", 0);
     Zeta::Value sum = vm.pop();
-    check(sum.type == Zeta::Value::Type::Int && sum.intValue == 34, "callMethod sum == 30+4");
+    check(sum.type == Zeta::Value::Type::Int && sum.int_value == 34, "callMethod sum == 30+4");
 
     vm.push(Zeta::Value(int64_t(99)));
-    vm.push(udVal);
-    vm.callMethod("set_x", 1);
+    vm.push(ud_val);
+    vm.call_method("set_x", 1);
     vm.pop();
     check(pt.x == 99, "callMethod set_x 写入宿主数据");
 
@@ -580,211 +580,211 @@ void testBorrowedUserDataCpp() {
 
     // Negative: stack top is not a NativeClass.
     vm.push(Zeta::Value(int64_t(1)));
-    vm.borrowUserData(&pt);
+    vm.borrow_user_data(&pt);
     check(vm.pop().type == Zeta::Value::Type::Error, "borrowUserData 非 NativeClass -> Error");
 
     // The host owns `pt`: bracket the checks with a full GC.
-    churnOldGeneration(vm, 1000);
-    check(typePtr->destroyed == 0, "borrowed UserData 的宿主数据不被 GC 销毁");
+    churn_old_generation(vm, 1000);
+    check(type_ptr->destroyed == 0, "borrowed UserData 的宿主数据不被 GC 销毁");
 }
 
-void testAdoptedUserDataCpp() {
-    beginTest("adopted UserData / GC 生命周期");
+void test_adopted_user_data_cpp() {
+    begin_test("adopted UserData / GC 生命周期");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
+    vm.set_error_handler(silent_error_handler);
 
     auto type = std::make_unique<HostPointType>(&vm);
-    HostPointType* typePtr = type.get();
-    int idx = vm.registerNativeClass(std::move(type));
-    Zeta::Value cls = vm.getGlobal(idx);
+    HostPointType* type_ptr = type.get();
+    int idx = vm.register_native_class(std::move(type));
+    Zeta::Value cls = vm.get_global(idx);
 
     // 1) 保留一个 adopted 实例, 跨 GC 后宿主数据必须仍然有效
     vm.push(Zeta::Value(int64_t(11)));
     vm.push(Zeta::Value(int64_t(22)));
     vm.push(cls);
-    vm.newInstance(2);
-    Zeta::Value* root = vm.pushTempRoot();
+    vm.new_instance(2);
+    Zeta::Value* root = vm.push_temp_root();
 
-    churnOldGeneration(vm);
-    check(typePtr->created == 1, "create() 只调用一次");
-    check(typePtr->destroyed == 0, "仍可达的 adopted 数据不被销毁");
-    check(root->isUserData(), "adopted UserData 跨 GC 存活");
-    auto* kept = static_cast<Zeta::UserData*>(root->ptrValue);
-    check(static_cast<HostPoint*>(kept->getData())->x == 11, "跨 GC 后 x == 11");
-    check(static_cast<HostPoint*>(kept->getData())->y == 22, "跨 GC 后 y == 22");
-    vm.popTempRoot(root);
+    churn_old_generation(vm);
+    check(type_ptr->created == 1, "create() 只调用一次");
+    check(type_ptr->destroyed == 0, "仍可达的 adopted 数据不被销毁");
+    check(root->is_user_data(), "adopted UserData 跨 GC 存活");
+    auto* kept = static_cast<Zeta::UserData*>(root->ptr_value);
+    check(static_cast<HostPoint*>(kept->data())->x == 11, "跨 GC 后 x == 11");
+    check(static_cast<HostPoint*>(kept->data())->y == 22, "跨 GC 后 y == 22");
+    vm.pop_temp_root(root);
 
     // 2) 丢弃引用后, 不可达的 adopted 数据应在 full GC 时被销毁
     const int extra = 100;
     for (int i = 0; i < extra; ++i) {
         vm.push(cls);
-        vm.newInstance(0);
+        vm.new_instance(0);
         vm.pop();
     }
-    check(typePtr->created == 1 + extra, "create() 调用次数增加");
+    check(type_ptr->created == 1 + extra, "create() 调用次数增加");
 
-    churnOldGeneration(vm);
-    check(typePtr->destroyed == typePtr->created,
+    churn_old_generation(vm);
+    check(type_ptr->destroyed == type_ptr->created,
           "不可达的 adopted UserData 全部被回收");
 }
 
-void testUserDataZeta() {
-    beginTest("UserData / NativeType (Zeta 调用)");
+void test_user_data_zeta() {
+    begin_test("UserData / NativeType (Zeta 调用)");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
+    vm.set_error_handler(silent_error_handler);
 
-    g_hostPoints.clear();
-    g_nativePointIndex = vm.registerNativeClass(std::make_unique<HostPointType>(&vm));
+    g_host_points.clear();
+    g_native_point_index = vm.register_native_class(std::make_unique<HostPointType>(&vm));
 
-    vm.registerFunction("expect_eq", nativeExpectEq);
-    vm.registerFunction("make_point", nativeMakePoint);
+    vm.register_native_function("expect_eq", native_expect_eq);
+    vm.register_native_function("make_point", native_make_point);
 
-    auto module = loadScript(vm, "userdata.zt");
+    auto module = load_script(vm, "userdata.zt");
     if (!module) {
-        g_nativePointIndex = -1;
+        g_native_point_index = -1;
         return;
     }
-    callMain(vm, *module);
-    g_nativePointIndex = -1;
+    call_main(vm, *module);
+    g_native_point_index = -1;
 }
 
-void testTempRoot() {
-    beginTest("pushTempRoot / popTempRoot");
+void test_temp_root() {
+    begin_test("pushTempRoot / popTempRoot");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
+    vm.set_error_handler(silent_error_handler);
 
-    vm.newStrObj("persistent");
-    Zeta::Value* root = vm.pushTempRoot();
+    vm.new_str_obj("persistent");
+    Zeta::Value* root = vm.push_temp_root();
     check(root != nullptr, "pushTempRoot 返回指针");
 
     // Allocate heavily to trigger GC; the temp root must survive.
     for (int i = 0; i < 100000; ++i) {
-        vm.newStrObj("garbage");
+        vm.new_str_obj("garbage");
         vm.pop();
     }
 
     check(root->type == Zeta::Value::Type::Object &&
-              root->ptrValue->getType() == Zeta::Object::Type::StrObj,
+              root->ptr_value->type() == Zeta::Object::Type::StrObj,
           "临时根类型仍为 StrObj");
-    auto* strObj = static_cast<Zeta::StrObj*>(root->ptrValue);
-    check(std::string(strObj->getData(), strObj->getLength()) == "persistent",
+    auto* str_obj = static_cast<Zeta::StrObj*>(root->ptr_value);
+    check(std::string(str_obj->data(), str_obj->length()) == "persistent",
           "临时根对象跨 GC 存活");
 
-    vm.popTempRoot(root);
+    vm.pop_temp_root(root);
 }
 
-void testRegisterFunctionZetaCall() {
-    beginTest("registerFunction + Zeta 调用");
+void test_register_function_zeta_call() {
+    begin_test("registerFunction + Zeta 调用");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
-    vm.registerFunction("add", nativeAdd);
-    vm.registerFunction("expect_eq", nativeExpectEq);
+    vm.set_error_handler(silent_error_handler);
+    vm.register_native_function("add", native_add);
+    vm.register_native_function("expect_eq", native_expect_eq);
 
-    auto module = loadScript(vm, "native_function.zt");
+    auto module = load_script(vm, "native_function.zt");
     if (!module) return;
-    callMain(vm, *module);
+    call_main(vm, *module);
 }
 
-void testRegisterNativeClassZetaCall() {
-    beginTest("registerNativeClass + Zeta 调用");
+void test_register_native_class_zeta_call() {
+    begin_test("registerNativeClass + Zeta 调用");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
-    vm.registerFunction("expect_eq", nativeExpectEq);
+    vm.set_error_handler(silent_error_handler);
+    vm.register_native_function("expect_eq", native_expect_eq);
     auto type = std::make_unique<HostPointType>(&vm);
-    HostPointType* typePtr = type.get();
-    vm.registerNativeClass(std::move(type));
+    HostPointType* type_ptr = type.get();
+    vm.register_native_class(std::move(type));
 
-    auto module = loadScript(vm, "native_class.zt");
+    auto module = load_script(vm, "native_class.zt");
     if (!module) return;
-    callMain(vm, *module);
-    check(typePtr->created > 0, "Zeta 侧 NativePoint() 调用了 create()");
+    call_main(vm, *module);
+    check(type_ptr->created > 0, "Zeta 侧 NativePoint() 调用了 create()");
 }
 
-void testCppCallZetaFunction() {
-    beginTest("C++ 调用 Zeta 函数");
+void test_cpp_call_zeta_function() {
+    begin_test("C++ 调用 Zeta 函数");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
-    auto module = loadScript(vm, "zeta_function.zt");
+    vm.set_error_handler(silent_error_handler);
+    auto module = load_script(vm, "zeta_function.zt");
     if (!module) return;
 
-    int idx = vm.findGlobal(module->name, "multiply");
+    int idx = vm.find_global(module->name, "multiply");
     check(idx >= 0, "findGlobal multiply");
 
     vm.push(Zeta::Value(int64_t(6)));
     vm.push(Zeta::Value(int64_t(7)));
-    vm.push(vm.getGlobal(idx));
+    vm.push(vm.get_global(idx));
     vm.call(2);
     Zeta::Value result = vm.pop();
-    check(result.type == Zeta::Value::Type::Int && result.intValue == 42,
+    check(result.type == Zeta::Value::Type::Int && result.int_value == 42,
           "multiply(6,7) == 42");
 }
 
-void testCppCallZetaMethod() {
-    beginTest("C++ 调用 Zeta 方法");
+void test_cpp_call_zeta_method() {
+    begin_test("C++ 调用 Zeta 方法");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
-    vm.registerFunction("expect_eq", nativeExpectEq);
-    auto module = loadScript(vm, "zeta_class.zt");
+    vm.set_error_handler(silent_error_handler);
+    vm.register_native_function("expect_eq", native_expect_eq);
+    auto module = load_script(vm, "zeta_class.zt");
     if (!module) return;
 
-    int clsIdx = vm.findGlobal(module->name, "Calc");
-    check(clsIdx >= 0, "findGlobal Calc");
+    int cls_idx = vm.find_global(module->name, "Calc");
+    check(cls_idx >= 0, "findGlobal Calc");
 
-    vm.push(vm.getGlobal(clsIdx));
-    vm.newInstance(0);
+    vm.push(vm.get_global(cls_idx));
+    vm.new_instance(0);
     Zeta::Value instance = vm.pop();
 
     vm.push(Zeta::Value(int64_t(10)));
     vm.push(Zeta::Value(int64_t(32)));
     vm.push(instance);
-    vm.callMethod("add", 2);
+    vm.call_method("add", 2);
     Zeta::Value result = vm.pop();
-    check(result.type == Zeta::Value::Type::Int && result.intValue == 42,
+    check(result.type == Zeta::Value::Type::Int && result.int_value == 42,
           "Calc.add(10,32) == 42");
 }
 
-void testGetSetGlobal() {
-    beginTest("getGlobal / setGlobal 跨 C++/Zeta");
+void test_get_set_global() {
+    begin_test("getGlobal / setGlobal 跨 C++/Zeta");
     Zeta::VM vm;
-    vm.setErrorHandler(silentErrorHandler);
-    vm.registerFunction("expect_eq", nativeExpectEq);
-    auto module = loadScript(vm, "zeta_global.zt");
+    vm.set_error_handler(silent_error_handler);
+    vm.register_native_function("expect_eq", native_expect_eq);
+    auto module = load_script(vm, "zeta_global.zt");
     if (!module) return;
 
-    int gIdx = vm.findGlobal(module->name, "g");
-    check(gIdx >= 0, "findGlobal g");
+    int g_idx = vm.find_global(module->name, "g");
+    check(g_idx >= 0, "findGlobal g");
 
-    Zeta::Value init = vm.getGlobal(gIdx);
-    check(init.type == Zeta::Value::Type::Int && init.intValue == 0, "g 初始为 0");
+    Zeta::Value init = vm.get_global(g_idx);
+    check(init.type == Zeta::Value::Type::Int && init.int_value == 0, "g 初始为 0");
 
-    vm.setGlobal(gIdx, Zeta::Value(int64_t(42)));
-    Zeta::Value updated = vm.getGlobal(gIdx);
-    check(updated.type == Zeta::Value::Type::Int && updated.intValue == 42,
+    vm.set_global(g_idx, Zeta::Value(int64_t(42)));
+    Zeta::Value updated = vm.get_global(g_idx);
+    check(updated.type == Zeta::Value::Type::Int && updated.int_value == 42,
           "setGlobal 后 getGlobal 读到 42");
 
     // The script's main() reads g and asserts it equals 42.
-    callMain(vm, *module);
+    call_main(vm, *module);
 }
 
 } // namespace
 
 int main() {
-    testStackOps();
-    testInternString();
-    testNewObjects();
-    testRegisterFunctionCppCall();
-    testRegisterNativeClassCppCall();
-    testRegisterNativeMethod();
-    testGetSetLocal();
-    testBorrowedUserDataCpp();
-    testAdoptedUserDataCpp();
-    testUserDataZeta();
-    testTempRoot();
-    testRegisterFunctionZetaCall();
-    testRegisterNativeClassZetaCall();
-    testCppCallZetaFunction();
-    testCppCallZetaMethod();
-    testGetSetGlobal();
+    test_stack_ops();
+    test_intern_string();
+    test_new_objects();
+    test_register_function_cpp_call();
+    test_register_native_class_cpp_call();
+    test_register_native_method();
+    test_get_set_local();
+    test_borrowed_user_data_cpp();
+    test_adopted_user_data_cpp();
+    test_user_data_zeta();
+    test_temp_root();
+    test_register_function_zeta_call();
+    test_register_native_class_zeta_call();
+    test_cpp_call_zeta_function();
+    test_cpp_call_zeta_method();
+    test_get_set_global();
 
     int total = g_passed + g_failed;
     if (g_failed == 0) {

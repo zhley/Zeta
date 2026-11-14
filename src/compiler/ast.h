@@ -48,7 +48,7 @@ public:
 class VarDec: public Dec {
 public:
     ACCEPT
-    bool isMutable; // var: true, let: false
+    bool is_mutable; // var: true, let: false
     std::string name;
     std::unique_ptr<Exp> init; // can be null for 'var'
 
@@ -96,7 +96,7 @@ public:
 class BlockStmt: public Stmt {
 public:
     ACCEPT
-    bool isFuncBody = false;
+    bool is_func_body = false;
     std::vector<std::unique_ptr<Stmt>> stmts;
 };
 
@@ -121,15 +121,15 @@ public:
 class VarDecStmt: public Stmt {
 public:
     ACCEPT
-    std::vector<std::unique_ptr<VarDec>> varDecs;
+    std::vector<std::unique_ptr<VarDec>> var_decs;
 };
 
 class IfStmt: public Stmt {
 public:
     ACCEPT
     std::unique_ptr<Exp> cond;
-    std::unique_ptr<Stmt> thenBranch;
-    std::unique_ptr<Stmt> elseBranch;
+    std::unique_ptr<Stmt> then_branch;
+    std::unique_ptr<Stmt> else_branch;
 };
 
 class WhileStmt: public Stmt {
@@ -142,7 +142,7 @@ public:
 class ForStmt: public Stmt {
 public:
     ACCEPT
-    std::string valVarName;
+    std::string val_var_name;
     std::unique_ptr<Exp> iterable;
     std::unique_ptr<Stmt> body;
 };
@@ -180,8 +180,8 @@ class ConditionalExp: public Exp {
 public:
     ACCEPT
     std::unique_ptr<Exp> cond;
-    std::unique_ptr<Exp> thenBranch;
-    std::unique_ptr<Exp> elseBranch;
+    std::unique_ptr<Exp> then_branch;
+    std::unique_ptr<Exp> else_branch;
 
     ConditionalExp() { type = ExpType::Conditional; }
 };
@@ -225,7 +225,7 @@ class MethodCallExp: public Exp {
 public:
     ACCEPT
     std::unique_ptr<Exp> caller;
-    std::string funcName;
+    std::string func_name;
     std::vector<std::unique_ptr<Exp>> args;
 
     MethodCallExp() { type = ExpType::MethodCall; }
@@ -234,7 +234,7 @@ public:
 class SuperCallExp: public Exp {
 public:
     ACCEPT
-    std::string methodName;
+    std::string method_name;
     std::vector<std::unique_ptr<Exp>> args;
 
     SuperCallExp() { type = ExpType::SuperCall; }

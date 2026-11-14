@@ -12,18 +12,18 @@
     #include <string>
     #include <string.h>
 
-    Relop textToRelop(const char* op);
-    int64_t textToInt(const char* text);
-    double textToFloat(const char* text);
-    std::string textToStr(const char* text);
-    AssignOp textToAssignOp(const char* op);
+    Relop text_to_relop(const char* op);
+    int64_t text_to_int(const char* text);
+    double text_to_float(const char* text);
+    std::string text_to_str(const char* text);
+    AssignOp text_to_assign_op(const char* op);
 
     int yycolumn = 1;
     #define YY_USER_ACTION yycolumn += yyleng;
 
     #define YY_DECL Zeta::Parser::symbol_type yylex()
 
-    static Zeta::Parser::location_type mkLoc() {
+    static Zeta::Parser::location_type mk_loc() {
         Zeta::Parser::location_type loc;
         loc.begin.line = yylineno;
         loc.begin.column = yycolumn - yyleng;
@@ -93,66 +93,66 @@ COMMMENT    (\/\/.*)|(\/\*([^*]|\*+[^\/])*\*\/)
 {BLANK}     {}
 {COMMMENT}  {}
 
-{VAR}       { return Zeta::Parser::make_VAR(mkLoc()); }
-{LET}       { return Zeta::Parser::make_LET(mkLoc()); }
-{FN}        { return Zeta::Parser::make_FN(mkLoc()); }
-{RETURN}    { return Zeta::Parser::make_RETURN(mkLoc()); }
-{IF}        { return Zeta::Parser::make_IF(mkLoc()); }
-{ELSE}      { return Zeta::Parser::make_ELSE(mkLoc()); }
-{WHILE}     { return Zeta::Parser::make_WHILE(mkLoc()); }
-{FOR}       { return Zeta::Parser::make_FOR(mkLoc()); }
-{BREAK}     { return Zeta::Parser::make_BREAK(mkLoc()); }
-{CONTINUE}  { return Zeta::Parser::make_CONTINUE(mkLoc()); }
-{CLASS}     { return Zeta::Parser::make_CLASS(mkLoc()); }
-{EXTENDS}   { return Zeta::Parser::make_EXTENDS(mkLoc()); }
-{THIS}      { return Zeta::Parser::make_THIS(mkLoc()); }
-{IMPORT}    { return Zeta::Parser::make_IMPORT(mkLoc()); }
-{AS}        { return Zeta::Parser::make_AS(mkLoc()); }
-{SUPER}     { return Zeta::Parser::make_SUPER(mkLoc()); }
+{VAR}       { return Zeta::Parser::make_VAR(mk_loc()); }
+{LET}       { return Zeta::Parser::make_LET(mk_loc()); }
+{FN}        { return Zeta::Parser::make_FN(mk_loc()); }
+{RETURN}    { return Zeta::Parser::make_RETURN(mk_loc()); }
+{IF}        { return Zeta::Parser::make_IF(mk_loc()); }
+{ELSE}      { return Zeta::Parser::make_ELSE(mk_loc()); }
+{WHILE}     { return Zeta::Parser::make_WHILE(mk_loc()); }
+{FOR}       { return Zeta::Parser::make_FOR(mk_loc()); }
+{BREAK}     { return Zeta::Parser::make_BREAK(mk_loc()); }
+{CONTINUE}  { return Zeta::Parser::make_CONTINUE(mk_loc()); }
+{CLASS}     { return Zeta::Parser::make_CLASS(mk_loc()); }
+{EXTENDS}   { return Zeta::Parser::make_EXTENDS(mk_loc()); }
+{THIS}      { return Zeta::Parser::make_THIS(mk_loc()); }
+{IMPORT}    { return Zeta::Parser::make_IMPORT(mk_loc()); }
+{AS}        { return Zeta::Parser::make_AS(mk_loc()); }
+{SUPER}     { return Zeta::Parser::make_SUPER(mk_loc()); }
 
-{RELOP}     { return Zeta::Parser::make_RELOP(textToRelop(yytext), mkLoc()); }
-{AND}       { return Zeta::Parser::make_AND(mkLoc()); }
-{OR}        { return Zeta::Parser::make_OR(mkLoc()); }
-{LSHIFT}    { return Zeta::Parser::make_LSHIFT(mkLoc()); }
-{RSHIFT}    { return Zeta::Parser::make_RSHIFT(mkLoc()); }
-{SEMI}      { return Zeta::Parser::make_SEMI(mkLoc()); }
-{DOT}       { return Zeta::Parser::make_DOT(mkLoc()); }
-{COMMA}     { return Zeta::Parser::make_COMMA(mkLoc()); }
-{COLON}     { return Zeta::Parser::make_COLON(mkLoc()); }
-{QMARK}     { return Zeta::Parser::make_QMARK(mkLoc()); }
-{LP}        { return Zeta::Parser::make_LP(mkLoc()); }
-{RP}        { return Zeta::Parser::make_RP(mkLoc()); }
-{LB}        { return Zeta::Parser::make_LB(mkLoc()); }
-{RB}        { return Zeta::Parser::make_RB(mkLoc()); }
-{LC}        { return Zeta::Parser::make_LC(mkLoc()); }
-{RC}        { return Zeta::Parser::make_RC(mkLoc()); }
-{ASSIGN}    { return Zeta::Parser::make_ASSIGN(textToAssignOp(yytext), mkLoc()); }
-{PLUS}      { return Zeta::Parser::make_PLUS(mkLoc()); }
-{MINUS}     { return Zeta::Parser::make_MINUS(mkLoc()); }
-{STAR}      { return Zeta::Parser::make_STAR(mkLoc()); }
-{DIV}       { return Zeta::Parser::make_DIV(mkLoc()); }
-{MOD}       { return Zeta::Parser::make_MOD(mkLoc()); }
-{NOT}       { return Zeta::Parser::make_NOT(mkLoc()); }
-{BITAND}    { return Zeta::Parser::make_BITAND(mkLoc()); }
-{BITOR}     { return Zeta::Parser::make_BITOR(mkLoc()); }
-{BITXOR}    { return Zeta::Parser::make_BITXOR(mkLoc()); }
-{BITNOT}    { return Zeta::Parser::make_BITNOT(mkLoc()); }
+{RELOP}     { return Zeta::Parser::make_RELOP(text_to_relop(yytext), mk_loc()); }
+{AND}       { return Zeta::Parser::make_AND(mk_loc()); }
+{OR}        { return Zeta::Parser::make_OR(mk_loc()); }
+{LSHIFT}    { return Zeta::Parser::make_LSHIFT(mk_loc()); }
+{RSHIFT}    { return Zeta::Parser::make_RSHIFT(mk_loc()); }
+{SEMI}      { return Zeta::Parser::make_SEMI(mk_loc()); }
+{DOT}       { return Zeta::Parser::make_DOT(mk_loc()); }
+{COMMA}     { return Zeta::Parser::make_COMMA(mk_loc()); }
+{COLON}     { return Zeta::Parser::make_COLON(mk_loc()); }
+{QMARK}     { return Zeta::Parser::make_QMARK(mk_loc()); }
+{LP}        { return Zeta::Parser::make_LP(mk_loc()); }
+{RP}        { return Zeta::Parser::make_RP(mk_loc()); }
+{LB}        { return Zeta::Parser::make_LB(mk_loc()); }
+{RB}        { return Zeta::Parser::make_RB(mk_loc()); }
+{LC}        { return Zeta::Parser::make_LC(mk_loc()); }
+{RC}        { return Zeta::Parser::make_RC(mk_loc()); }
+{ASSIGN}    { return Zeta::Parser::make_ASSIGN(text_to_assign_op(yytext), mk_loc()); }
+{PLUS}      { return Zeta::Parser::make_PLUS(mk_loc()); }
+{MINUS}     { return Zeta::Parser::make_MINUS(mk_loc()); }
+{STAR}      { return Zeta::Parser::make_STAR(mk_loc()); }
+{DIV}       { return Zeta::Parser::make_DIV(mk_loc()); }
+{MOD}       { return Zeta::Parser::make_MOD(mk_loc()); }
+{NOT}       { return Zeta::Parser::make_NOT(mk_loc()); }
+{BITAND}    { return Zeta::Parser::make_BITAND(mk_loc()); }
+{BITOR}     { return Zeta::Parser::make_BITOR(mk_loc()); }
+{BITXOR}    { return Zeta::Parser::make_BITXOR(mk_loc()); }
+{BITNOT}    { return Zeta::Parser::make_BITNOT(mk_loc()); }
 
-{BOOL}      { return Zeta::Parser::make_BOOL(yytext[0] == 't', mkLoc()); }
-{NULL_}     { return Zeta::Parser::make_NULL_(mkLoc()); }
-{INT}       { return Zeta::Parser::make_INT(textToInt(yytext), mkLoc()); }
-{FLOAT}     { return Zeta::Parser::make_FLOAT(textToFloat(yytext), mkLoc()); }
-{STR}       { return Zeta::Parser::make_STR(textToStr(yytext), mkLoc()); }
+{BOOL}      { return Zeta::Parser::make_BOOL(yytext[0] == 't', mk_loc()); }
+{NULL_}     { return Zeta::Parser::make_NULL_(mk_loc()); }
+{INT}       { return Zeta::Parser::make_INT(text_to_int(yytext), mk_loc()); }
+{FLOAT}     { return Zeta::Parser::make_FLOAT(text_to_float(yytext), mk_loc()); }
+{STR}       { return Zeta::Parser::make_STR(text_to_str(yytext), mk_loc()); }
 
-{ID}        { return Zeta::Parser::make_ID(std::string(yytext), mkLoc()); }
+{ID}        { return Zeta::Parser::make_ID(std::string(yytext), mk_loc()); }
 
-<<EOF>>     { return Zeta::Parser::make_END(mkLoc()); }
+<<EOF>>     { return Zeta::Parser::make_END(mk_loc()); }
 
-.           { REPORT_LEXICAL_ERROR(yylineno, yycolumn, "Misterious character: '{}'", yytext); return Zeta::Parser::make_YYUNDEF(mkLoc()); }
+.           { REPORT_LEXICAL_ERROR(yylineno, yycolumn, "Misterious character: '{}'", yytext); return Zeta::Parser::make_YYUNDEF(mk_loc()); }
 
 %%
 
-Relop textToRelop(const char* op) {
+Relop text_to_relop(const char* op) {
     if (strcmp(op, "==") == 0) return RP_EQ;
     if (strcmp(op, "!=") == 0) return RP_NEQ;
     if (strcmp(op, "<") == 0) return RP_LT;
@@ -164,7 +164,7 @@ Relop textToRelop(const char* op) {
     return RP_EQ;
 }
 
-int64_t textToInt(const char* text) {
+int64_t text_to_int(const char* text) {
     int64_t value = 0;
     if (text[0] == '0') {
         if (text[1] == 'b' || text[1] == 'B') {
@@ -199,7 +199,7 @@ int64_t textToInt(const char* text) {
     return value;
 }
 
-double textToFloat(const char* text) {
+double text_to_float(const char* text) {
     char* normal = (char*)malloc(strlen(text) + 1);
     char* p = normal;
     for (const char* q = text; *q; ++q) {
@@ -214,7 +214,7 @@ double textToFloat(const char* text) {
     return result;
 }
 
-std::string textToStr(const char* text) {
+std::string text_to_str(const char* text) {
     size_t len = strlen(text);
     std::string str;
     if (len >= 2) {
@@ -239,7 +239,7 @@ std::string textToStr(const char* text) {
     return str;
 }
 
-AssignOp textToAssignOp(const char* op) {
+AssignOp text_to_assign_op(const char* op) {
     if (strcmp(op, "=") == 0) return AS_ASSIGN;
     if (strcmp(op, "+=") == 0) return AS_PLUS;
     if (strcmp(op, "-=") == 0) return AS_MINUS;

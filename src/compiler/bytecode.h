@@ -91,12 +91,12 @@ enum class Builtin : uint8_t {
 
 struct BuiltinDesc {
     Builtin id;
-    const char* funcName;
-    int stackDelta;
+    const char* func_name;
+    int stack_delta;
 };
 
 // built-in function must also have a return value, although it may be null. 
-inline constexpr BuiltinDesc builtinTable[] = {
+inline constexpr BuiltinDesc kBuiltinTable[] = {
     {Builtin::GetIter, "iter", 0},
     {Builtin::IterNext, "next", 0},
     {Builtin::NewArray, "array", 0},
@@ -113,10 +113,10 @@ inline constexpr BuiltinDesc builtinTable[] = {
     {Builtin::Str, "str", 0},
     {Builtin::Assert, "assert", 0}
 };
-inline constexpr int builtinTableSize = sizeof(builtinTable) / sizeof(BuiltinDesc);
+inline constexpr int kBuiltinTableSize = sizeof(kBuiltinTable) / sizeof(BuiltinDesc);
 
 struct CompileFunction {
-    uint32_t protoIndex;
+    uint32_t proto_index;
 };
 
 struct CompileClass {
@@ -139,46 +139,46 @@ struct CompileValue{
         Class       = 0x08
     } type;
     union {
-        int64_t intValue;
-        double floatValue;
-        bool boolValue;
-        std::string* strValue;
-        std::vector<CompileValue>* arrayValue;
-        std::vector<std::pair<std::string, CompileValue>>* mapValue;
-        CompileFunction* funcValue;
-        CompileClass* classValue;
+        int64_t int_value;
+        double float_value;
+        bool bool_value;
+        std::string* str_value;
+        std::vector<CompileValue>* array_value;
+        std::vector<std::pair<std::string, CompileValue>>* map_value;
+        CompileFunction* func_value;
+        CompileClass* class_value;
     };
 
     CompileValue() : type(Type::Null) {}
-    CompileValue(int64_t i) : type(Type::Int), intValue(i) {}
-    CompileValue(double f) : type(Type::Float), floatValue(f) {}
-    CompileValue(bool b) : type(Type::Bool), boolValue(b) {}
-    CompileValue(const std::string& s) : type(Type::String), strValue(new std::string(s)) {}
-    CompileValue(std::vector<CompileValue>* arr) : type(Type::Array), arrayValue(arr) {}
-    CompileValue(std::vector<std::pair<std::string, CompileValue>>* m) : type(Type::Map), mapValue(m) {}
-    CompileValue(CompileFunction* f) : type(Type::Function), funcValue(f) {}
-    CompileValue(CompileClass* c) : type(Type::Class), classValue(c) {}
+    CompileValue(int64_t i) : type(Type::Int), int_value(i) {}
+    CompileValue(double f) : type(Type::Float), float_value(f) {}
+    CompileValue(bool b) : type(Type::Bool), bool_value(b) {}
+    CompileValue(const std::string& s) : type(Type::String), str_value(new std::string(s)) {}
+    CompileValue(std::vector<CompileValue>* arr) : type(Type::Array), array_value(arr) {}
+    CompileValue(std::vector<std::pair<std::string, CompileValue>>* m) : type(Type::Map), map_value(m) {}
+    CompileValue(CompileFunction* f) : type(Type::Function), func_value(f) {}
+    CompileValue(CompileClass* c) : type(Type::Class), class_value(c) {}
     ~CompileValue() {
         switch (type) {
-            case Type::String:      delete strValue; break;
-            case Type::Array:       delete arrayValue; break;
-            case Type::Map:         delete mapValue; break;
-            case Type::Function:    delete funcValue; break;
-            case Type::Class:       delete classValue; break;
+            case Type::String:      delete str_value; break;
+            case Type::Array:       delete array_value; break;
+            case Type::Map:         delete map_value; break;
+            case Type::Function:    delete func_value; break;
+            case Type::Class:       delete class_value; break;
             default: break;
         }
     }
     CompileValue(const CompileValue& other) {
         type = other.type;
         switch (type) {
-            case Type::Int:         intValue = other.intValue; break;
-            case Type::Float:       floatValue = other.floatValue; break;
-            case Type::Bool:        boolValue = other.boolValue; break;
-            case Type::String:      strValue = new std::string(*other.strValue); break;
-            case Type::Array:       arrayValue = new std::vector<CompileValue>(*other.arrayValue); break;
-            case Type::Map:         mapValue = new std::vector<std::pair<std::string, CompileValue>>(*other.mapValue); break;
-            case Type::Function:    funcValue = new CompileFunction(*other.funcValue); break;
-            case Type::Class:       classValue = new CompileClass(*other.classValue); break;
+            case Type::Int:         int_value = other.int_value; break;
+            case Type::Float:       float_value = other.float_value; break;
+            case Type::Bool:        bool_value = other.bool_value; break;
+            case Type::String:      str_value = new std::string(*other.str_value); break;
+            case Type::Array:       array_value = new std::vector<CompileValue>(*other.array_value); break;
+            case Type::Map:         map_value = new std::vector<std::pair<std::string, CompileValue>>(*other.map_value); break;
+            case Type::Function:    func_value = new CompileFunction(*other.func_value); break;
+            case Type::Class:       class_value = new CompileClass(*other.class_value); break;
             default: break;
         }
     }
@@ -190,14 +190,14 @@ struct CompileValue{
     }
     CompileValue(CompileValue&& other) noexcept : type(other.type) {
         switch (type) {
-            case Type::Int:         intValue = other.intValue; break;
-            case Type::Float:       floatValue = other.floatValue; break;
-            case Type::Bool:        boolValue = other.boolValue; break;
-            case Type::String:      strValue = other.strValue; other.strValue = nullptr; break;
-            case Type::Array:       arrayValue = other.arrayValue; other.arrayValue = nullptr; break;
-            case Type::Map:         mapValue = other.mapValue; other.mapValue = nullptr; break;
-            case Type::Function:    funcValue = other.funcValue; other.funcValue = nullptr; break;
-            case Type::Class:       classValue = other.classValue; other.classValue = nullptr; break;
+            case Type::Int:         int_value = other.int_value; break;
+            case Type::Float:       float_value = other.float_value; break;
+            case Type::Bool:        bool_value = other.bool_value; break;
+            case Type::String:      str_value = other.str_value; other.str_value = nullptr; break;
+            case Type::Array:       array_value = other.array_value; other.array_value = nullptr; break;
+            case Type::Map:         map_value = other.map_value; other.map_value = nullptr; break;
+            case Type::Function:    func_value = other.func_value; other.func_value = nullptr; break;
+            case Type::Class:       class_value = other.class_value; other.class_value = nullptr; break;
             default: break;
         }
     }
@@ -211,14 +211,14 @@ struct CompileValue{
         if (type != other.type) return false;
         switch (type) {
             case Type::Null:        return true;
-            case Type::Int:         return intValue == other.intValue;
-            case Type::Float:       return floatValue == other.floatValue;
-            case Type::Bool:        return boolValue == other.boolValue;
-            case Type::String:      return *strValue == *other.strValue;
-            case Type::Array:       return *arrayValue == *other.arrayValue;
-            case Type::Map:         return *mapValue == *other.mapValue;
-            case Type::Function:    return funcValue->protoIndex == other.funcValue->protoIndex;
-            case Type::Class:       return classValue->name == other.classValue->name;
+            case Type::Int:         return int_value == other.int_value;
+            case Type::Float:       return float_value == other.float_value;
+            case Type::Bool:        return bool_value == other.bool_value;
+            case Type::String:      return *str_value == *other.str_value;
+            case Type::Array:       return *array_value == *other.array_value;
+            case Type::Map:         return *map_value == *other.map_value;
+            case Type::Function:    return func_value->proto_index == other.func_value->proto_index;
+            case Type::Class:       return class_value->name == other.class_value->name;
             default: return false;
         }
     }
@@ -227,52 +227,52 @@ struct CompileValue{
 struct Proto {
     uint32_t index;
     int arity = 0;
-    int localCount = 0;
-    int maxStackSize = 0; // max operand stack size
+    int local_count = 0;
+    int max_stack_size = 0; // max operand stack size
     std::vector<uint8_t> bytecode;
     std::vector<CompileValue> constants;
-    std::vector<std::pair<uint32_t, uint32_t>> lineInfo; // <bytecode_offset, line_number>
+    std::vector<std::pair<uint32_t, uint32_t>> line_info; // <bytecode_offset, line_number>
 };
 
 struct Pos{
-    uint32_t protoIndex;
-    uint32_t bytecodeOffset;
+    uint32_t proto_index;
+    uint32_t bytecode_offset;
 };
 
 struct Symbol{
     bool valid = false; // internal use only in compiler
-    bool isMutable;
-    CompileValue initValue;
+    bool is_mutable;
+    CompileValue init_value;
     std::vector<Pos> relocations;
 };
 
 struct ExtSymbol{
     std::string name;
-    std::string moduleName;
+    std::string module_name;
     std::vector<Pos> relocations;
 
     bool operator==(const ExtSymbol& other) const {
-        return name == other.name && moduleName == other.moduleName;
+        return name == other.name && module_name == other.module_name;
     }
 };
 
 struct Module{
     std::string name; // NOTE: 模块唯一标识符. 由得到该模块的文件路径去掉扩展名后得到, 例如 "/lib/zeta/math.zt" -> "/lib/zeta/math", "C:\\lib\\zeta\\math.ztc" -> "C:\\lib\\zeta\\math"
     std::vector<std::string> imports;
-    std::unordered_map<std::string, Symbol> globalSyms;
-    std::vector<ExtSymbol> externalSyms;
+    std::unordered_map<std::string, Symbol> global_syms;
+    std::vector<ExtSymbol> external_syms;
     std::vector<std::unique_ptr<Proto>> protos;
 };
 
 // TODO: temp
-inline void printBytecode(const std::vector<uint8_t>& bytecode){
-    auto readUint32 = [&](uint32_t& ip) -> uint32_t {
+inline void print_bytecode(const std::vector<uint8_t>& bytecode){
+    auto read_uint32 = [&](uint32_t& ip) -> uint32_t {
         uint32_t v;
         std::memcpy(&v, &bytecode[ip], 4);
         ip += 4;
         return v;
     };
-    auto readByte = [&](uint32_t& ip) -> uint8_t {
+    auto read_byte = [&](uint32_t& ip) -> uint8_t {
         return bytecode[ip++];
     };
 
@@ -287,19 +287,19 @@ inline void printBytecode(const std::vector<uint8_t>& bytecode){
                 std::cout << "Nop\n";
                 break;
             case Opcode::LoadConst:
-                std::cout << std::format("LoadConst {}\n", readUint32(ip));
+                std::cout << std::format("LoadConst {}\n", read_uint32(ip));
                 break;
             case Opcode::LoadGlobal:
-                std::cout << std::format("LoadGlobal {}\n", readUint32(ip));
+                std::cout << std::format("LoadGlobal {}\n", read_uint32(ip));
                 break;
             case Opcode::StoreGlobal:
-                std::cout << std::format("StoreGlobal {}\n", readUint32(ip));
+                std::cout << std::format("StoreGlobal {}\n", read_uint32(ip));
                 break;
             case Opcode::LoadVar:
-                std::cout << std::format("LoadVar {}\n", readUint32(ip));
+                std::cout << std::format("LoadVar {}\n", read_uint32(ip));
                 break;
             case Opcode::StoreVar:
-                std::cout << std::format("StoreVar {}\n", readUint32(ip));
+                std::cout << std::format("StoreVar {}\n", read_uint32(ip));
                 break;
             case Opcode::Add:
                 std::cout << "Add\n";
@@ -362,32 +362,32 @@ inline void printBytecode(const std::vector<uint8_t>& bytecode){
                 std::cout << "Is\n";
                 break;
             case Opcode::Jump:
-                std::cout << std::format("Jump -> {:04x}\n", readUint32(ip));
+                std::cout << std::format("Jump -> {:04x}\n", read_uint32(ip));
                 break;
             case Opcode::JumpIfFalse:
-                std::cout << std::format("JumpIfFalse -> {:04x}\n", readUint32(ip));
+                std::cout << std::format("JumpIfFalse -> {:04x}\n", read_uint32(ip));
                 break;
             case Opcode::JumpIfTrue:
-                std::cout << std::format("JumpIfTrue -> {:04x}\n", readUint32(ip));
+                std::cout << std::format("JumpIfTrue -> {:04x}\n", read_uint32(ip));
                 break;
             case Opcode::Ret:
                 std::cout << "Ret\n";
                 break;
             case Opcode::Call: {
-                uint8_t argc = readByte(ip);
+                uint8_t argc = read_byte(ip);
                 std::cout << std::format("Call {}\n", argc);
                 break;
             }
             case Opcode::GetField:
-                std::cout << std::format("GetField {}\n", readUint32(ip));
+                std::cout << std::format("GetField {}\n", read_uint32(ip));
                 break;
             case Opcode::SetField:
-                std::cout << std::format("SetField {}\n", readUint32(ip));
+                std::cout << std::format("SetField {}\n", read_uint32(ip));
                 break;
             case Opcode::CallMethod: {
-                uint8_t argc = readByte(ip);
-                uint32_t nameIdx = readUint32(ip);
-                std::cout << std::format("CallMethod {} {}\n", argc, nameIdx);
+                uint8_t argc = read_byte(ip);
+                uint32_t name_idx = read_uint32(ip);
+                std::cout << std::format("CallMethod {} {}\n", argc, name_idx);
                 break;
             }
             case Opcode::IndexGet:
@@ -403,10 +403,10 @@ inline void printBytecode(const std::vector<uint8_t>& bytecode){
                 std::cout << "Dup\n";
                 break;
             case Opcode::CallBuiltin: {
-                uint8_t id = readByte(ip);
+                uint8_t id = read_byte(ip);
                 const char* name = "???";
-                for (const auto& bd : builtinTable) {
-                    if (static_cast<uint8_t>(bd.id) == id) { name = bd.funcName; break; }
+                for (const auto& bd : kBuiltinTable) {
+                    if (static_cast<uint8_t>(bd.id) == id) { name = bd.func_name; break; }
                 }
                 std::cout << std::format("CallBuiltin {}\n", name);
                 break;

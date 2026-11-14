@@ -16,7 +16,7 @@ namespace Zeta {
 
 class Object;
 class String;
-class NativeType;
+class NativeClass;
 class GC;
 struct Routine;
 class Class;
@@ -29,8 +29,8 @@ using NativeFunction = void(*)(VM* vm, int argc);
 
 // 16 Bytes
 struct Value {
-    static const Value Null;
-    static const Value Error;
+    static const Value kNull;
+    static const Value kError;
 
     enum class Type : uint8_t {
         Null = 0x00,
@@ -45,26 +45,26 @@ struct Value {
         Error // flag for error, val is error code
     } type = Type::Null;
     union {
-        int64_t intValue;
-        uint64_t boolValue;
-        double floatValue;
-        String* strValue;
-        Routine* funcValue;
-        NativeFunction nativeFuncValue;
-        Object* ptrValue; // NOTE: 只要类型是 Object, ptrValue 就必定不是 nullptr, 也就是程序需要在任何情况下都能断言assert(ptrValue != nullptr)
-        NativeType* nativeClassValue;
+        int64_t int_value;
+        uint64_t bool_value;
+        double float_value;
+        String* str_value;
+        Routine* func_value;
+        NativeFunction native_func_value;
+        Object* ptr_value; // NOTE: 只要类型是 Object, ptr_value 就必定不是 nullptr, 也就是程序需要在任何情况下都能断言assert(ptr_value != nullptr)
+        NativeClass* native_class_value;
         uint64_t val; // TODO: 类型和值要一一对应, 不要复用域, 比如 error
     }; // NOTE: 每个域都必须占满 8 字节.
 
     explicit Value() : type(Type::Null), val(0) {}
-    explicit Value(int64_t i) : type(Type::Int), intValue(i) {}
-    explicit Value(double f) : type(Type::Float), floatValue(f) {}
-    explicit Value(bool b) : type(Type::Bool), boolValue(b) {}
-    explicit Value(String* str) : type(Type::String), strValue(str) {}
-    explicit Value(Routine* routine) : type(Type::Function), funcValue(routine) {}
-    explicit Value(NativeFunction func) : type(Type::NativeFunc), nativeFuncValue(func) {}
-    explicit Value(Object* obj) : type(Type::Object), ptrValue(obj) {}
-    explicit Value(NativeType* nativeClass) : type(Type::NativeClass), nativeClassValue(nativeClass) {}
+    explicit Value(int64_t i) : type(Type::Int), int_value(i) {}
+    explicit Value(double f) : type(Type::Float), float_value(f) {}
+    explicit Value(bool b) : type(Type::Bool), bool_value(b) {}
+    explicit Value(String* str) : type(Type::String), str_value(str) {}
+    explicit Value(Routine* routine) : type(Type::Function), func_value(routine) {}
+    explicit Value(NativeFunction func) : type(Type::NativeFunc), native_func_value(func) {}
+    explicit Value(Object* obj) : type(Type::Object), ptr_value(obj) {}
+    explicit Value(NativeClass* native_class) : type(Type::NativeClass), native_class_value(native_class) {}
     Value(Type t, uint64_t v) : type(t), val(v) {}
 
     // strict equality check
@@ -78,14 +78,14 @@ struct Value {
 
     explicit operator bool() const;
 
-    bool isNumber() const;
-    bool isString() const;
-    bool isFunction() const;
-    bool isArray() const;
-    bool isMap() const;
-    bool isClass() const;
-    bool isInstance() const;
-    bool isUserData() const;
+    bool is_number() const;
+    bool is_string() const;
+    bool is_function() const;
+    bool is_array() const;
+    bool is_map() const;
+    bool is_class() const;
+    bool is_instance() const;
+    bool is_user_data() const;
 
     template<typename T>
     std::optional<T> as() const;
@@ -93,13 +93,13 @@ struct Value {
 
 struct Routine{
     std::vector<uint8_t> bytecode;
-    std::vector<std::pair<uint32_t, uint32_t>> lineInfo;
-    std::string moduleName; // the module this routine belongs to
+    std::vector<std::pair<uint32_t, uint32_t>> line_info;
+    std::string module_name; // the module this routine belongs to
     std::vector<Value> constants;
     uint32_t arity;
-    uint32_t localCount;
-    uint32_t maxStackSize; // max operand stack size
-    Class* ownerClass = nullptr; // the class this method is defined in, nullptr for plain functions; set at module load time
+    uint32_t local_count;
+    uint32_t max_stack_size; // max operand stack size
+    Class* owner_class = nullptr; // the class this method is defined in, nullptr for plain functions; set at module load time
 };
 
 // TODO: 删掉多余友元, 只保留 VM, GC.
@@ -112,24 +112,24 @@ public:
     friend class Map;
     friend class Value;
 
-    const char* getData() const { return data; }
-    uint32_t getLength() const { return length; }
-    uint32_t getHash() const { return hash; }
+    const char* data() const { return data_; }
+    uint32_t length() const { return length_; }
+    uint32_t hash() const { return hash_; }
 
     ~String() {
-        std::free(data);
+        std::free(data_);
     }
 
 private:
-    char* data;
-    uint32_t length;
-    uint32_t hash;
+    char* data_;
+    uint32_t length_;
+    uint32_t hash_;
 
-    String(const char* str, uint32_t len) : length(len) {
-        data = static_cast<char*>(std::malloc(len + 1));
-        std::memcpy(data, str, len);
-        data[len] = '\0';
-        hash = Utils::hashString(data, len);
+    String(const char* str, uint32_t len) : length_(len) {
+        data_ = static_cast<char*>(std::malloc(len + 1));
+        std::memcpy(data_, str, len);
+        data_[len] = '\0';
+        hash_ = Utils::hash_string(data_, len);
     }
 };
 
@@ -153,26 +153,26 @@ public:
         UserData
     };
 
-    Type getType() const { return type; }
+    Type type() const { return type_; }
 
 protected:
     // head (16 bytes)
-    Type type;
-    uint8_t age;
+    Type type_;
+    uint8_t age_;
     struct {
         uint64_t forward: 63;
         bool marked : 1;
-    } gcWord; // for GC
+    } gc_word_; // for GC
 
-    Object(Type t) : type(t) {}
-    int getSize() const;
+    Object(Type t) : type_(t) {}
+    int size() const;
 
     template<typename F>
     requires std::is_invocable_v<F, Object**>
     void trace(F&& f);
 };
 
-// Block can only be allocated by GC::allocateBlock().
+// Block can only be allocated by GC::allocate_block().
 // (24 + size) Bytes
 class Block : public Object {
 public:
@@ -192,13 +192,13 @@ public:
     };
 
 private:
-    ElemType elemType;
-    uint32_t size; // size of the valid data, exclude the size of the Block instance itself.
+    ElemType elem_type_;
+    uint32_t size_; // size of the valid data, exclude the size of the Block instance itself.
 
-    void* getData() { return static_cast<void*>(this + 1); } // 8 bytes alignment
+    void* data() { return static_cast<void*>(this + 1); } // 8 bytes alignment
     
     Block() = delete;
-    Block(uint32_t size, ElemType elemType) : Object(Type::Block), size(size), elemType(elemType) {}
+    Block(uint32_t size, ElemType elem_type) : Object(Type::Block), size_(size), elem_type_(elem_type) {}
 };
 
 // 40 Bytes
@@ -210,8 +210,8 @@ public:
     friend class Object;
     friend class Value;
 
-    uint32_t getSize() const { return size; }
-    uint32_t getCapacity() const { return capacity; }
+    uint32_t size() const { return size_; }
+    uint32_t capacity() const { return capacity_; }
 
     void add(const Value& value);
     void set(uint32_t index, const Value& value);
@@ -220,18 +220,18 @@ public:
     // function f should not modify the array because write barrier must be called when elements are modified.
     template<typename F>
     requires std::is_invocable_v<F, const Value&> || std::is_invocable_v<F, Value>
-    void forEach(F&& f) const {
-        Value* entries = (Value*)(data->getData());
-        for(uint32_t i = 0; i < size; i++){
+    void for_each(F&& f) const {
+        Value* entries = (Value*)(data_->data());
+        for(uint32_t i = 0; i < size_; i++){
             f(entries[i]);
         }
     }
 
 private:
-    uint32_t size;
-    uint32_t capacity;
-    Block* data;
-    GC* gc;
+    uint32_t size_;
+    uint32_t capacity_;
+    Block* data_;
+    GC* gc_;
 
     Array(GC* gc);
     Array(GC* gc, uint32_t size);
@@ -259,36 +259,36 @@ public:
 
     template<typename F>
     requires std::is_invocable_v<F, String*, const Value&> || std::is_invocable_v<F, String*, Value>
-    void forEach(F&& f) const {
-        Entry* entries = (Entry*)(data->getData());
-        for(uint32_t i = 0; i < capacity; i++){
-            if(entries[i].key != EMPTY && entries[i].key != DELETED){
+    void for_each(F&& f) const {
+        Entry* entries = (Entry*)(data_->data());
+        for(uint32_t i = 0; i < capacity_; i++){
+            if(entries[i].key != kEmpty && entries[i].key != kDeleted){
                 f(entries[i].key, entries[i].value);
             }
         }
     }
 
     static uint32_t hash(const String* str) {
-        return str->hash;
+        return str->hash_;
     }
     static bool equal(const String* a, const String* b) {
         // String interning ensures that the second path is generally not triggered
-        return a == b || (a->length == b->length && std::memcmp(a->data, b->data, a->length) == 0); 
+        return a == b || (a->length_ == b->length_ && std::memcmp(a->data_, b->data_, a->length_) == 0); 
     }
 
 private:
-    Block* data;
-    uint32_t capacity;
-    uint32_t size;
-    uint32_t deletedCnt;
-    GC* gc;
+    Block* data_;
+    uint32_t capacity_;
+    uint32_t size_;
+    uint32_t deleted_cnt_;
+    GC* gc_;
 
-    inline static String* const EMPTY = nullptr;
-    inline static String* const DELETED = reinterpret_cast<String*>(0x1);
+    inline static String* const kEmpty = nullptr;
+    inline static String* const kDeleted = reinterpret_cast<String*>(0x1);
 
     Map(GC* gc);
     Map(GC* gc, uint32_t capacity);
-    void rehash(uint32_t newCapacity);
+    void rehash(uint32_t new_capacity);
 };
 
 // 48 Bytes
@@ -299,15 +299,15 @@ public:
     friend class Object;
     friend class Instance;
 
-    String* getName() const { return name; }
-    Class* getBase() const { return base; }
-    std::optional<Value> getMethod(String* methodName) const { return methods->get(methodName); }
+    String* name() const { return name_; }
+    Class* base() const { return base_; }
+    std::optional<Value> get_method(String* method_name) const { return methods_->get(method_name); }
 
 private:
-    String* name;
-    Class* base;
-    Map* fields; // field name -> default value
-    Map* methods;
+    String* name_;
+    Class* base_;
+    Map* fields_; // field name -> default value
+    Map* methods_;
       
     Class(GC* gc, String* name, Class* base, Map* fields, Map* methods);
 };
@@ -319,15 +319,15 @@ public:
     friend class VM;
     friend class Object;
 
-    const Class* getClass() const { return cls; }
-    const Map* getFields() const { return fields; }
+    const Class* cls() const { return cls_; }
+    const Map* fields() const { return fields_; }
 
-    std::optional<Value> getField(String* fieldName) const { return fields->get(fieldName); }
-    void setField(String* fieldName, const Value& value) { fields->set(fieldName, value); }
+    std::optional<Value> get_field(String* field_name) const { return fields_->get(field_name); }
+    void set_field(String* field_name, const Value& value) { fields_->set(field_name, value); }
 
 private:
-    Class* cls;
-    Map* fields; // field name -> value
+    Class* cls_;
+    Map* fields_; // field name -> value
 
     Instance(GC* gc, Class* cls);
 };
@@ -340,32 +340,32 @@ public:
     friend class Object;
 
 private:
-    Object* container; // array or map;
-    int index;
+    Object* container_; // array or map;
+    int index_;
 
     explicit Iterator(GC* gc, Object* container);
 
     Value next() {
-        if(container->type == Object::Type::Array){
-            Array* arr = static_cast<Array*>(container);
-            if(index < arr->size){
-                return arr->get(index++);
+        if(container_->type_ == Object::Type::Array){
+            Array* arr = static_cast<Array*>(container_);
+            if(index_ < arr->size_){
+                return arr->get(index_++);
             } else {
-                return Value::Error;
+                return Value::kError;
             }
-        } else if(container->type == Object::Type::Map){
-            Map* map = static_cast<Map*>(container);
-            while(index < map->capacity){
-                Map::Entry* entries = (Map::Entry*)(map->data->getData());
-                if(entries[index].key != Map::EMPTY && entries[index].key != Map::DELETED){
-                    return Value(entries[index++].key);
+        } else if(container_->type_ == Object::Type::Map){
+            Map* map = static_cast<Map*>(container_);
+            while(index_ < map->capacity_){
+                Map::Entry* entries = (Map::Entry*)(map->data_->data());
+                if(entries[index_].key != Map::kEmpty && entries[index_].key != Map::kDeleted){
+                    return Value(entries[index_++].key);
                 }
-                index++;
+                index_++;
             }
-            return Value::Error;
+            return Value::kError;
         }
         assert(false);
-        return Value::Error;
+        return Value::kError;
     }
 };
 
@@ -378,80 +378,78 @@ public:
     friend class Object;
     friend class Value;
 
-    const char* getData() const { return static_cast<char*>(data->getData()); }
-    uint32_t getLength() const { return length; }
+    const char* data() const { return static_cast<char*>(data_->data()); }
+    uint32_t length() const { return length_; }
 
 private:
-    Block* data;
-    uint32_t length;
+    Block* data_;
+    uint32_t length_;
 
     StrObj(GC* gc, const char* str, uint32_t len);
     StrObj(GC* gc, std::string_view str1, std::string_view str2);
 };
 
-// TODO: 更名为 NativeClass
 // NOTE: 它的实例代表一个类型, 有宿主向 VM 注册, VM 管理实例.
-// a NativeType instance represents a type of host-owned data that can be wrapped in a UserData object.
-class NativeType {
+// a NativeClass instance represents a type of host-owned data that can be wrapped in a UserData object.
+class NativeClass {
 public:
-    explicit NativeType(const std::string& name, VM* vm) : name(name), vm(vm) {
+    explicit NativeClass(const std::string& name, VM* vm) : name_(name), vm_(vm) {
         assert(vm != nullptr);
     }
-    virtual ~NativeType() = default;
+    virtual ~NativeClass() = default;
 
     // NOTE: 下面两个函数内不可调用任何 vm API, 包括创建对象, 函数调用等.
     virtual void* create(const Value* args, int argc) = 0;
     virtual void destroy(void* instance) = 0;
 
     // Read field: push the result onto the current frame operand stack.
-    virtual void getField(void* instance, String* fieldName) = 0;
+    virtual void get_field(void* instance, String* field_name) = 0;
 
     // Write field: value is passed by parameter.
-    virtual void setField(void* instance, String* fieldName, const Value& value) = 0;
+    virtual void set_field(void* instance, String* field_name, const Value& value) = 0;
 
     // Invoke method: VM has already set up an independent native frame whose
     // locals are [this(UserData), arg0, ...]; argc counts only the arguments, excluding `this`.
     // Implementation must push exactly one return value.
     // Special protocol methods (_equals, _iter, _next) will be invoked by VM when the corresponding operator is used on the UserData object.
     // _init is treated as a normal method.
-    virtual void callMethod(void* instance, String* methodName, int argc) = 0;
+    virtual void call_method(void* instance, String* method_name, int argc) = 0;
 
-    const std::string& getName() const { return name; }
+    const std::string& name() const { return name_; }
 
 protected:
-    std::string name; 
-    VM* vm;
+    std::string name_; 
+    VM* vm_;
 };
 
-// TODO: 更名为 NativeInstance
-// UserData is a wrapper for host-owned data. UserData instance itself is managed by GC.
+// UserData is a wrapper for host-owned data, itself managed by GC.
 // borrowed: `data` 的生命周期由宿主管理, GC 不会销毁它.
-// adopted:  由 NativeType::create() 创建, `data` 的生命周期由 GC 管理, 不可达时调用 NativeType::destroy().
+// adopted:  由 NativeClass::create() 创建, `data` 的生命周期由 GC 管理, 不可达时调用 NativeClass::destroy().
 class UserData : public Object {
 public:
     friend class GC;
 
-    void getField(String* fieldName) { type->getField(data, fieldName); }
-    void setField(String* fieldName, const Value& value) { type->setField(data, fieldName, value); }
-    void callMethod(String* methodName, int argc) { type->callMethod(data, methodName, argc); }
+    void get_field(String* field_name) { type_->get_field(data_, field_name); }
+    void set_field(String* field_name, const Value& value) { type_->set_field(data_, field_name, value); }
+    void call_method(String* method_name, int argc) { type_->call_method(data_, method_name, argc); }
     
-    void* getData() const { return data; }
-    NativeType* getNativeType() const { return type; }
+    void* data() const { return data_; }
+    NativeClass* native_class() const { return type_; }
 
-    bool isAdopted() const { return index >= 0; } 
+    bool is_adopted() const { return index_ >= 0; } 
 
 private:
-    void* data = nullptr;
-    NativeType* type = nullptr;
-    int index = -1; // -1 for borrowed UserData, >= 0 for adopted UserData
+    void* data_ = nullptr;
+    NativeClass* type_ = nullptr;
+    int index_ = -1; // -1 for borrowed UserData, >= 0 for adopted UserData
 
-    UserData(void* data, NativeType* type) : Object(Object::Type::UserData), data(data), type(type), index(-1) {}
+    UserData(void* data, NativeClass* type) : Object(Object::Type::UserData), data_(data), type_(type), index_(-1) {}
     UserData() : Object(Object::Type::UserData) {}
 };
 
-inline int Object::getSize() const {
-    switch (type) {
-        case Object::Type::Block:       return static_cast<const Block*>(this)->size + sizeof(Block);
+inline int Object::size() const {
+    switch (type_) {
+        case Object::Type::Block:       return static_cast<const Block*>(this)->size_ + sizeof(Block);
         case Object::Type::Array:       return sizeof(Array);
         case Object::Type::Map:         return sizeof(Map);
         case Object::Type::Class:       return sizeof(Class);
@@ -467,26 +465,26 @@ inline int Object::getSize() const {
 template<typename F>
 requires std::is_invocable_v<F, Object**>
 inline void Object::trace(F&& f) {
-    switch (type) {
+    switch (type_) {
         case Object::Type::Block: {
             Block* blk = static_cast<Block*>(this);
-            switch (blk->elemType) {
+            switch (blk->elem_type_) {
                 case Block::ElemType::Array: {
-                    Value* elem = (Value*)(blk->getData());
-                    uint32_t capacity = (blk->size) / sizeof(Value);
+                    Value* elem = (Value*)(blk->data());
+                    uint32_t capacity = (blk->size_) / sizeof(Value);
                     for(uint32_t i = 0; i < capacity; i++){
                         if(elem[i].type == Value::Type::Object){
-                            f(&elem[i].ptrValue);
+                            f(&elem[i].ptr_value);
                         }
                     }
                     break;
                 }
                 case Block::ElemType::Map: {
-                    Map::Entry* entries = (Map::Entry*)(blk->getData());
-                    uint32_t capacity = (blk->size) / sizeof(Map::Entry);
+                    Map::Entry* entries = (Map::Entry*)(blk->data());
+                    uint32_t capacity = (blk->size_) / sizeof(Map::Entry);
                     for(uint32_t i = 0; i < capacity; i++){
-                        if(entries[i].key != Map::EMPTY && entries[i].key != Map::DELETED && entries[i].value.type == Value::Type::Object){
-                            f(&entries[i].value.ptrValue);
+                        if(entries[i].key != Map::kEmpty && entries[i].key != Map::kDeleted && entries[i].value.type == Value::Type::Object){
+                            f(&entries[i].value.ptr_value);
                         }
                     }
                     break;
@@ -498,37 +496,37 @@ inline void Object::trace(F&& f) {
         }
         case Object::Type::Array: {
             Array* arr = static_cast<Array*>(this);
-            f((Object**)(&(arr->data)));
+            f((Object**)(&(arr->data_)));
             break;
         }
         case Object::Type::Map: {
             Map* map = static_cast<Map*>(this);
-            f((Object**)(&(map->data)));
+            f((Object**)(&(map->data_)));
             break;
         }
         case Object::Type::Class: {
             Class* cls = static_cast<Class*>(this);
-            if(cls->base) {
-                f((Object**)(&cls->base));
+            if(cls->base_) {
+                f((Object**)(&cls->base_));
             }
-            f((Object**)(&(cls->fields)));
-            f((Object**)(&(cls->methods)));
+            f((Object**)(&(cls->fields_)));
+            f((Object**)(&(cls->methods_)));
             break;
         }
         case Object::Type::Instance: {
             Instance* instance = static_cast<Instance*>(this);
-            f((Object**)(&(instance->cls)));
-            f((Object**)(&(instance->fields)));
+            f((Object**)(&(instance->cls_)));
+            f((Object**)(&(instance->fields_)));
             break;
         }
         case Object::Type::Iterator: {
             Iterator* iter = static_cast<Iterator*>(this);
-            f(&(iter->container));
+            f(&(iter->container_));
             break;
         }
         case Object::Type::StrObj: {
-            StrObj* strObj = static_cast<StrObj*>(this);
-            f((Object**)(&(strObj->data)));
+            StrObj* str_obj = static_cast<StrObj*>(this);
+            f((Object**)(&(str_obj->data_)));
             break;
         }
         case Object::Type::UserData: break;
@@ -538,63 +536,63 @@ inline void Object::trace(F&& f) {
 inline Value::operator bool() const  {
     switch (type) {
         case Type::Null: return false;
-        case Type::Int: return static_cast<bool>(intValue);
-        case Type::Float: return static_cast<bool>(floatValue);
-        case Type::Bool: return boolValue;
-        case Type::String: return strValue != nullptr && strValue->length > 0;
+        case Type::Int: return static_cast<bool>(int_value);
+        case Type::Float: return static_cast<bool>(float_value);
+        case Type::Bool: return bool_value;
+        case Type::String: return str_value != nullptr && str_value->length_ > 0;
         case Type::Function: return true;
         case Type::NativeFunc: return true;
         case Type::Object: {
-            switch(ptrValue->type) {
+            switch(ptr_value->type_) {
                 case Object::Type::Block: return true;
-                case Object::Type::Array: return static_cast<Array*>(ptrValue)->size > 0;
-                case Object::Type::Map: return static_cast<Map*>(ptrValue)->size > 0;
+                case Object::Type::Array: return static_cast<Array*>(ptr_value)->size_ > 0;
+                case Object::Type::Map: return static_cast<Map*>(ptr_value)->size_ > 0;
                 case Object::Type::Class: return true;
                 case Object::Type::Instance: return true;
                 case Object::Type::Iterator: return true;
-                case Object::Type::StrObj: return static_cast<StrObj*>(ptrValue)->length > 0;
+                case Object::Type::StrObj: return static_cast<StrObj*>(ptr_value)->length_ > 0;
                 case Object::Type::UserData: return true;
             }
             return false;
         }
         case Type::NativeClass: 
-            assert(nativeClassValue != nullptr); 
+            assert(native_class_value != nullptr); 
             return true;
         case Type::Error: return true;
     }
     return false;
 }
 
-inline bool Value::isNumber() const {
+inline bool Value::is_number() const {
     return type == Type::Int || type == Type::Float;
 }
 
-inline bool Value::isString() const {
-    return type == Type::String || (type == Type::Object && ptrValue->type == Object::Type::StrObj);
+inline bool Value::is_string() const {
+    return type == Type::String || (type == Type::Object && ptr_value->type_ == Object::Type::StrObj);
 }
 
-inline bool Value::isFunction() const {
+inline bool Value::is_function() const {
     return type == Type::Function || type == Type::NativeFunc;
 }
 
-inline bool Value::isArray() const {
-    return type == Type::Object && ptrValue->type == Object::Type::Array;
+inline bool Value::is_array() const {
+    return type == Type::Object && ptr_value->type_ == Object::Type::Array;
 }
 
-inline bool Value::isMap() const {
-    return type == Type::Object && ptrValue->type == Object::Type::Map;
+inline bool Value::is_map() const {
+    return type == Type::Object && ptr_value->type_ == Object::Type::Map;
 }
 
-inline bool Value::isClass() const {
-    return type == Type::Object && ptrValue->type == Object::Type::Class;
+inline bool Value::is_class() const {
+    return type == Type::Object && ptr_value->type_ == Object::Type::Class;
 }
 
-inline bool Value::isInstance() const {
-    return type == Type::Object && ptrValue->type == Object::Type::Instance;
+inline bool Value::is_instance() const {
+    return type == Type::Object && ptr_value->type_ == Object::Type::Instance;
 }
 
-inline bool Value::isUserData() const {
-    return type == Type::Object && ptrValue->type == Object::Type::UserData;
+inline bool Value::is_user_data() const {
+    return type == Type::Object && ptr_value->type_ == Object::Type::UserData;
 }
 
 // NOTE: 指针类型和 string_view 需要注意生命周期和潜在的 GC 时机, 避免悬空. 不要长期保存.
@@ -602,63 +600,63 @@ template<typename T>
 inline std::optional<T> Value::as() const {
     if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
         if (type == Value::Type::Int) {
-            return std::make_optional(static_cast<T>(intValue));
+            return std::make_optional(static_cast<T>(int_value));
         } else if (type == Value::Type::Float) {
-            return std::make_optional(static_cast<T>(floatValue));
+            return std::make_optional(static_cast<T>(float_value));
         } else {
             return std::nullopt;
         }
     } else if constexpr (std::is_floating_point_v<T>) {
         if (type == Value::Type::Float) {
-            return std::make_optional(static_cast<T>(floatValue));
+            return std::make_optional(static_cast<T>(float_value));
         } else if (type == Value::Type::Int) {
-            return std::make_optional(static_cast<T>(intValue));
+            return std::make_optional(static_cast<T>(int_value));
         } else {
             return std::nullopt;
         }
     } else if constexpr (std::is_same_v<T, bool>) {
-        return type == Value::Type::Bool ? std::make_optional(boolValue) : std::nullopt;
+        return type == Value::Type::Bool ? std::make_optional(bool_value) : std::nullopt;
     } else if constexpr (std::is_same_v<T, String*>) {
-        return type == Value::Type::String ? std::make_optional(strValue) : std::nullopt;
+        return type == Value::Type::String ? std::make_optional(str_value) : std::nullopt;
     } else if constexpr (std::is_same_v<T, Routine*>) {
-        return type == Value::Type::Function ? std::make_optional(funcValue) : std::nullopt;
+        return type == Value::Type::Function ? std::make_optional(func_value) : std::nullopt;
     } else if constexpr (std::is_same_v<T, NativeFunction>) {
-        return type == Value::Type::NativeFunc ? std::make_optional(nativeFuncValue) : std::nullopt;
+        return type == Value::Type::NativeFunc ? std::make_optional(native_func_value) : std::nullopt;
     } else if constexpr (std::is_same_v<T, Object*>) {
-        return type == Value::Type::Object ? std::make_optional(ptrValue) : std::nullopt;
-    } else if constexpr (std::is_same_v<T, NativeType*>) {
-        return type == Value::Type::NativeClass ? std::make_optional(nativeClassValue) : std::nullopt;
+        return type == Value::Type::Object ? std::make_optional(ptr_value) : std::nullopt;
+    } else if constexpr (std::is_same_v<T, NativeClass*>) {
+        return type == Value::Type::NativeClass ? std::make_optional(native_class_value) : std::nullopt;
     } else if constexpr (std::is_same_v<T, Block*>) {
-        return (type == Value::Type::Object && ptrValue->type == Object::Type::Block) ? std::make_optional(static_cast<Block*>(ptrValue)) : std::nullopt;
+        return (type == Value::Type::Object && ptr_value->type_ == Object::Type::Block) ? std::make_optional(static_cast<Block*>(ptr_value)) : std::nullopt;
     } else if constexpr (std::is_same_v<T, Array*>) {
-        return (type == Value::Type::Object && ptrValue->type == Object::Type::Array) ? std::make_optional(static_cast<Array*>(ptrValue)) : std::nullopt;
+        return (type == Value::Type::Object && ptr_value->type_ == Object::Type::Array) ? std::make_optional(static_cast<Array*>(ptr_value)) : std::nullopt;
     } else if constexpr (std::is_same_v<T, Map*>) {
-        return (type == Value::Type::Object && ptrValue->type == Object::Type::Map) ? std::make_optional(static_cast<Map*>(ptrValue)) : std::nullopt;
+        return (type == Value::Type::Object && ptr_value->type_ == Object::Type::Map) ? std::make_optional(static_cast<Map*>(ptr_value)) : std::nullopt;
     } else if constexpr (std::is_same_v<T, Class*>) {
-        return (type == Value::Type::Object && ptrValue->type == Object::Type::Class) ? std::make_optional(static_cast<Class*>(ptrValue)) : std::nullopt;
+        return (type == Value::Type::Object && ptr_value->type_ == Object::Type::Class) ? std::make_optional(static_cast<Class*>(ptr_value)) : std::nullopt;
     } else if constexpr (std::is_same_v<T, Instance*>) {
-        return (type == Value::Type::Object && ptrValue->type == Object::Type::Instance) ? std::make_optional(static_cast<Instance*>(ptrValue)) : std::nullopt;
+        return (type == Value::Type::Object && ptr_value->type_ == Object::Type::Instance) ? std::make_optional(static_cast<Instance*>(ptr_value)) : std::nullopt;
     } else if constexpr (std::is_same_v<T, Iterator*>) {
-        return (type == Value::Type::Object && ptrValue->type == Object::Type::Iterator) ? std::make_optional(static_cast<Iterator*>(ptrValue)) : std::nullopt;
+        return (type == Value::Type::Object && ptr_value->type_ == Object::Type::Iterator) ? std::make_optional(static_cast<Iterator*>(ptr_value)) : std::nullopt;
     } else if constexpr (std::is_same_v<T, StrObj*>) {
-        return (type == Value::Type::Object && ptrValue->type == Object::Type::StrObj) ? std::make_optional(static_cast<StrObj*>(ptrValue)) : std::nullopt;
+        return (type == Value::Type::Object && ptr_value->type_ == Object::Type::StrObj) ? std::make_optional(static_cast<StrObj*>(ptr_value)) : std::nullopt;
     } else if constexpr (std::is_same_v<T, UserData*>) {
-        return (type == Value::Type::Object && ptrValue->type == Object::Type::UserData) ? std::make_optional(static_cast<UserData*>(ptrValue)) : std::nullopt;
+        return (type == Value::Type::Object && ptr_value->type_ == Object::Type::UserData) ? std::make_optional(static_cast<UserData*>(ptr_value)) : std::nullopt;
     } else if constexpr (std::is_same_v<T, std::string_view>) {
         if (type == Value::Type::String) {
-            return std::make_optional(std::string_view(strValue->data, strValue->length));
-        } else if (type == Value::Type::Object && ptrValue->type == Object::Type::StrObj) {
-            StrObj* strObj = static_cast<StrObj*>(ptrValue);
-            return std::make_optional(std::string_view(strObj->getData(), strObj->length));
+            return std::make_optional(std::string_view(str_value->data_, str_value->length_));
+        } else if (type == Value::Type::Object && ptr_value->type_ == Object::Type::StrObj) {
+            StrObj* str_obj = static_cast<StrObj*>(ptr_value);
+            return std::make_optional(std::string_view(str_obj->data(), str_obj->length_));
         } else {
             return std::nullopt;
         }
     } else if constexpr (std::is_same_v<T, std::string>) {
         if (type == Value::Type::String) {
-            return std::make_optional(std::string(strValue->data, strValue->length));
-        } else if (type == Value::Type::Object && ptrValue->type == Object::Type::StrObj) {
-            StrObj* strObj = static_cast<StrObj*>(ptrValue);
-            return std::make_optional(std::string(strObj->getData(), strObj->length));
+            return std::make_optional(std::string(str_value->data_, str_value->length_));
+        } else if (type == Value::Type::Object && ptr_value->type_ == Object::Type::StrObj) {
+            StrObj* str_obj = static_cast<StrObj*>(ptr_value);
+            return std::make_optional(std::string(str_obj->data(), str_obj->length_));
         } else {
             return std::nullopt;
         }

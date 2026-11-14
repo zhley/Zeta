@@ -38,10 +38,10 @@ public:
      * @brief VM 运行时配置。
      */
     struct Config{
-        int stackSize;                              ///< 操作数栈大小（单位：KiB）
-        int initHeapSize;                           ///< 初始堆大小（单位：KiB）
-        int maxHeapSize;                            ///< 最大堆大小（单位：KiB），-1 表示无限制
-        std::vector<std::string> moduleSearchPaths; ///< 模块搜索路径列表
+        int stack_size;                              ///< 操作数栈大小（单位：KiB）
+        int init_heap_size;                           ///< 初始堆大小（单位：KiB）
+        int max_heap_size;                            ///< 最大堆大小（单位：KiB），-1 表示无限制
+        std::vector<std::string> module_search_paths; ///< 模块搜索路径列表
     };
 
     /**
@@ -56,10 +56,10 @@ public:
     /**
      * @brief 函数调用栈帧。
      *
-     * 字节码帧：局部变量在 [0..localCount-1]，操作数栈在 [localCount..localCount+maxStackSize-1]；
+     * 字节码帧：局部变量在 [0..local_count-1]，操作数栈在 [local_count..local_count+max_stack_size-1]；
      * 调用时一次性分配好整个栈帧。
      *
-     * 原生帧：routine 为 nullptr；localCount 个实参在 base[0..argc-1]
+     * 原生帧：routine 为 nullptr；local_count 个实参在 base[0..argc-1]
      * （方法调用时 base[0] 为 this）。不预留操作数栈，通过 push() 可按需扩展栈顶。
      */
     struct StackFrame{
@@ -75,7 +75,7 @@ public:
     struct Error{ 
         /// 错误类别：RuntimeError 为运行时错误，VMError 为 VM 内部错误。
         enum Type{ RuntimeError, VMError } type; ///< 错误类型
-        std::string moduleName; ///< 出错模块名
+        std::string module_name; ///< 出错模块名
         uint32_t line;          ///< 出错行号
         std::string message;    ///< 错误描述信息
     };
@@ -85,20 +85,20 @@ public:
      */
     struct ModuleInfo{
         struct Sym {
-            bool isMutable : 1; ///< 是否可变
+            bool is_mutable : 1; ///< 是否可变
             uint32_t index : 31; ///< 全局索引
         };
 
-        std::unordered_map<std::string, Sym> symbolMap; ///< 全局符号名 → 符号信息
-        uint32_t protoBaseIndex; ///< 该模块各 proto 在 VM 的 routines 列表中的基索引
+        std::unordered_map<std::string, Sym> symbol_map; ///< 全局符号名 → 符号信息
+        uint32_t proto_base_index; ///< 该模块各 proto 在 VM 的 routines 列表中的基索引
 
         /**
          * @brief 将模块内的 proto 索引转换为 VM 级的 routine 索引。
-         * @param protoIndex 模块内的 proto 索引
-         * @return VM 级 routine 索引（protoBaseIndex + protoIndex）
+         * @param proto_index 模块内的 proto 索引
+         * @return VM 级 routine 索引（proto_base_index + proto_index）
          */
-        uint32_t getRoutineIndex(uint32_t protoIndex) const {
-            return protoBaseIndex + protoIndex;
+        uint32_t get_routine_index(uint32_t proto_index) const {
+            return proto_base_index + proto_index;
         }
     };
 
@@ -108,9 +108,9 @@ public:
     /**
      * @brief 构造 VM 实例。
      * @param config 运行时配置
-     * @param handler 错误处理器回调，默认使用 defaultErrorHandler
+     * @param handler 错误处理器回调，默认使用 default_error_handler
      */
-    VM(Config config = {ZETA_DEFAULT_STACK_SIZE, ZETA_DEFAULT_INIT_HEAP_SIZE, ZETA_DEFAULT_MAX_HEAP_SIZE, {}}, ErrorHandler handler = defaultErrorHandler);
+    VM(Config config = {ZETA_DEFAULT_STACK_SIZE, ZETA_DEFAULT_INIT_HEAP_SIZE, ZETA_DEFAULT_MAX_HEAP_SIZE, {}}, ErrorHandler handler = default_error_handler);
 
     /// 析构函数，释放操作数栈等资源。
     ~VM();
@@ -119,7 +119,7 @@ public:
      * @brief 设置错误处理器。
      * @param handler 新的错误处理器回调
      */
-    void setErrorHandler(const ErrorHandler& handler) { errorHandler = handler; }
+    void set_error_handler(const ErrorHandler& handler) { error_handler_ = handler; }
 
     // TODO: 加入卸载模块的支持
 
@@ -129,57 +129,57 @@ public:
      * @return 是否加载成功；失败时已通过错误处理器报告错误
      * @note VM 不会保存 module，调用者确保 module 在该函数返回前有效即可。
      */
-    bool loadModule(const Module* module);
+    bool load_module(const Module* module);
 
     /**
      * @brief 搜索模块文件。
-     * @details 依次从 basePath 所在目录、绝对目录或相对工作目录、moduleSearchPaths 的目录中查找字节码文件和源文件，二者同时存在时优先选择字节码文件。
-     * @param moduleName 模块名
-     * @param basePath 基础路径（可选，默认为空），优先从该路径所在目录查找模块文件
+     * @details 依次从 base_path 所在目录、绝对目录或相对工作目录、module_search_paths 的目录中查找字节码文件和源文件，二者同时存在时优先选择字节码文件。
+     * @param module_name 模块名
+     * @param base_path 基础路径（可选，默认为空），优先从该路径所在目录查找模块文件
      * @return 模块文件路径及其类型（true 表示源文件，false 表示字节码文件）；未找到时返回空路径
      */
-    std::pair<std::filesystem::path, bool> searchModuleFile(const std::string& moduleName, const std::filesystem::path& basePath = std::filesystem::path());
+    std::pair<std::filesystem::path, bool> search_module_file(const std::string& module_name, const std::filesystem::path& base_path = std::filesystem::path());
 
     // NOTE: 以下是对 C++ 和 Zeta 交互接口的一些说明. 具体使用示例可参看 tests/cpp/
     // - C++ 和 Zeta 通过 VM 栈进行数据交换.
     // - 编写 C++ 端代码时, 对于对象类型的值, 不要缓存在 Value 类型的变量中, 除非确信其生命周期内不会触发 GC, 否则内部指针可能会失效. 替代的缓存方案:
-    //      对于 Zeta 全局变量, 可以安全地缓存其索引(index), 然后通过 getGlobal 和 setGlobal 来访问.
+    //      对于 Zeta 全局变量, 可以安全地缓存其索引(index), 然后通过 get_global 和 set_global 来访问.
     //      对于 Zeta 栈上的变量, 可以缓存指向它的 Value 指针(Value*), 需要注意变量的生命周期, 避免变成悬空指针.
     //      对于 Zeta 临时根, 指向它的 Value* 也可以在其生命周期内安全地缓存.
     // - 原生函数与字节码函数共用调用栈帧模型: 
     //      原生函数拥有独立的栈帧空间. 调用时, VM 会分配原生帧, 并将实参存入局部变量区, 然后调用原生函数. 原生函数返回后, VM 会将栈顶返回值取出后销毁该帧.
     //      原生帧也分为局部变量区和操作数栈区: 
-    //          局部变量区存放的是实参, 大小固定为参数个数, 通过 getLocal/setLocal 访问.
+    //          局部变量区存放的是实参, 大小固定为参数个数, 通过 get_local/set_local 访问.
     //          操作数栈区初始大小为 0, 动态扩展, 通过 push/pop/peek 访问.
     //      函数返回前必须恰好压入一个返回值.
     //      函数体内需要进行参数个数校验; 虽然 Zeta 语法不支持重载, 原生函数仍可通过参数个数分发不同实现.
     // - 方法是原生函数时, argc = 实际传参个数 (含 this), 即 形参个数 + 1.
-    //      比如: inst.say(x, y, z) → argc = 4; getLocal(0) 为 inst, getLocal(1..3) 依次为 x, y, z;
+    //      比如: inst.say(x, y, z) → argc = 4; get_local(0) 为 inst, get_local(1..3) 依次为 x, y, z;
     //      若用 pop(), 则依次得到 inst, z, y, x.
-    // - C++ 调用 Zeta 方法, 参数准备时, 先依次压入参数, 最后压入实例对象, 然后调用 callMethod.
+    // - C++ 调用 Zeta 方法, 参数准备时, 先依次压入参数, 最后压入实例对象, 然后调用 call_method.
 
     /**
      * @brief 注册一个原生函数为全局符号。
      * @param name 全局符号名
      * @param func 原生函数指针
      * @return 该符号的全局索引
-     */ // TODO: 更名为 registerNativeFunction
-    int registerFunction(const std::string& name, NativeFunction func);
+     */
+    int register_native_function(const std::string& name, NativeFunction func);
 
     /**
      * @brief 为一个已存在的 Class 挂载原生方法。
-     * @param methodName 方法名
+     * @param method_name 方法名
      * @param method 原生函数指针
      * @note 调用前必须先把目标 Class 值压入栈顶, 本函数会弹出它; 栈顶不是 Class 时报告错误。
      */
-    void registerNativeMethod(const std::string& methodName, NativeFunction method);
+    void register_native_method(const std::string& method_name, NativeFunction method);
 
     /**
      * @brief 注册一个原生类型(NativeClass), 并移交所有权。
-     * @param nativeType 原生类型实例, 其名字用作全局符号名
+     * @param native_type 原生类型实例, 其名字用作全局符号名
      * @return 该符号的全局索引
      */
-    int registerNativeClass(std::unique_ptr<NativeType> nativeType);
+    int register_native_class(std::unique_ptr<NativeClass> native_type);
 
     /**
      * @brief 将值压入当前帧的操作数栈，必要时扩展栈顶。
@@ -214,7 +214,7 @@ public:
      * @param index 局部变量下标（原生帧中即第 index 个实参）
      * @note 不做越界检查，越界为未定义行为。
      */
-    Value getLocal(uint32_t index);
+    Value get_local(uint32_t index);
 
     /**
      * @brief 写入当前帧局部变量槽 index。
@@ -222,29 +222,29 @@ public:
      * @param val 要写入的值
      * @note 不做越界检查，越界为未定义行为。
      */
-    void setLocal(uint32_t index, Value val);
+    void set_local(uint32_t index, Value val);
 
     /**
      * @brief 按模块名和符号名查找全局符号索引。
-     * @param moduleName 模块名；为空时在已注册的原生符号中查找
-     * @param globalName 全局符号名
+     * @param module_name 模块名；为空时在已注册的原生符号中查找
+     * @param global_name 全局符号名
      * @return 全局索引；未找到时返回 -1
      */
-    int findGlobal(const std::string& moduleName, const std::string& globalName);
+    int find_global(const std::string& module_name, const std::string& global_name);
 
     /**
      * @brief 按索引读取全局变量值。
      * @param index 全局索引
-     * @return 全局变量值；索引越界时报告错误并返回 Value::Error
+     * @return 全局变量值；索引越界时报告错误并返回 Value::kError
      */
-    Value getGlobal(uint32_t index);
+    Value get_global(uint32_t index);
 
     /**
      * @brief 按索引写入全局变量值。
      * @param index 全局索引
      * @param val 要写入的值
      */
-    void setGlobal(uint32_t index, Value val);
+    void set_global(uint32_t index, Value val);
 
     /**
      * @brief 调用当前帧栈顶的函数值。
@@ -263,45 +263,45 @@ public:
      * 调用约定：先依次压入实参，最后压入实例对象（栈顶为实例）。
      * 返回值压入栈顶。
      *
-     * @param methodName 方法名
+     * @param method_name 方法名
      * @param argc 实参个数
      */
-    void callMethod(const std::string& methodName, int argc);
+    void call_method(const std::string& method_name, int argc);
 
     /**
      * @brief 调用当前帧栈顶对象的方法（驻留字符串版本）。
-     * @param methodName 已驻留的方法名字符串
+     * @param method_name 已驻留的方法名字符串
      * @param argc 实参个数
      */
-    void callMethod(String* methodName, int argc);
+    void call_method(String* method_name, int argc);
 
     /**
      * @brief 以当前帧栈顶的 Class 为模板创建实例，若定义了 _init 则调用构造函数，创建好的实例压入栈顶。
      * @param argc 传给构造函数的实参个数
      */
-    void newInstance(int argc);
+    void new_instance(int argc);
 
     /**
      * @brief 创建一个空数组并压入当前帧栈顶。
      */
-    void newArray();
+    void new_array();
 
     /**
      * @brief 创建一个指定大小的数组并压入当前帧栈顶。
      * @param size 数组大小
      */
-    void newArray(int size);
+    void new_array(int size);
 
     /**
      * @brief 创建一个空 Map 并压入当前帧栈顶。
      */
-    void newMap();
+    void new_map();
 
     /**
      * @brief 创建一个字符串对象（StrObj）并压入当前帧栈顶。
      * @param str 字符串内容
      */
-    void newStrObj(std::string_view str);
+    void new_str_obj(std::string_view str);
 
     /**
      * @brief 用一个宿主拥有的指针创建 UserData (borrowed) 并压入当前帧栈顶。
@@ -309,33 +309,33 @@ public:
      * @note 调用前必须先把该指针所属的 NativeClass 值压入栈顶, 本函数会弹出它。
      * @note 内部可能触发 GC。
      */
-    void borrowUserData(void* data);
+    void borrow_user_data(void* data);
 
     /**
      * @brief 弹出栈顶值并将其作为临时 GC 根保存，防止其被垃圾回收。
      * @return 指向该临时根所存值的指针
      */
-    Value* pushTempRoot();
+    Value* push_temp_root();
 
     /**
      * @brief 移除一个临时 GC 根。
-     * @param val 由 pushTempRoot 返回的指针
+     * @param val 由 push_temp_root 返回的指针
      */
-    void popTempRoot(Value* val);
+    void pop_temp_root(Value* val);
 
     /**
      * @brief 将字符串驻留（interning），返回驻留的不可变 String。
      * @param str 字符串内容
      * @return 驻留字符串指针
      */
-    String* internString(const std::string& str);
+    String* intern_string(const std::string& str);
 
     /**
      * @brief 将 StrObj 的内容驻留为不可变 String。
-     * @param strObj 字符串对象
+     * @param str_obj 字符串对象
      * @return 驻留字符串指针
      */
-    String* internString(StrObj* strObj);
+    String* intern_string(StrObj* str_obj);
 
     /**
      * @brief 将错误报告给当前错误处理器。
@@ -343,76 +343,76 @@ public:
      * @param type 错误类型，默认 RuntimeError
      * @note 外部调用只有能力报告运行时错误，第二个参数一般不需要传入。
      */
-    void reportError(const std::string& message, Error::Type type = Error::Type::RuntimeError) {
-        StackFrame* frame = curFrame;
-        assert(stackFrames.size() > 0);
-        while (frame > stackFrames.data() && !frame->routine) --frame;
+    void report_error(const std::string& message, Error::Type type = Error::Type::RuntimeError) {
+        StackFrame* frame = cur_frame_;
+        assert(stack_frames_.size() > 0);
+        while (frame > stack_frames_.data() && !frame->routine) --frame;
         if (frame->routine) {
-            uint32_t line = getLine(frame->routine, frame->ip - 1);
-            errorHandler({type, frame->routine->moduleName, line, message});
+            uint32_t line = get_line(frame->routine, frame->ip - 1);
+            error_handler_({type, frame->routine->module_name, line, message});
         } else {
-            errorHandler({type, "<MainFrame>", 0, message});
+            error_handler_({type, "<MainFrame>", 0, message});
         }
     }
 
 private:
-    Config config;
-    ErrorHandler errorHandler;
+    Config config_;
+    ErrorHandler error_handler_;
     // memory
-    Stack stack;
-    std::vector<Value> global;
-    std::vector<std::unique_ptr<NativeType>> nativeClasses;
-    std::unique_ptr<GC> gc; // manage heap memory
-    std::unordered_map<std::string, std::unique_ptr<String>> stringTable; // for string interning.
+    Stack stack_;
+    std::vector<Value> global_;
+    std::vector<std::unique_ptr<NativeClass>> native_classes_;
+    std::unique_ptr<GC> gc_; // manage heap memory
+    std::unordered_map<std::string, std::unique_ptr<String>> string_table_; // for string interning.
 
-    std::vector<StackFrame> stackFrames;
-    std::unordered_map<std::string, ModuleInfo> loadedModules; // module name -> module info
-    std::unordered_map<std::string, ModuleInfo::Sym> registeredSyms;
-    std::vector<std::unique_ptr<Routine>> routines; // [module1.protos[0], module1.protos[1], ..., module2.protos[0], ...]
-    std::vector<std::unique_ptr<Value>> tempRoots;
+    std::vector<StackFrame> stack_frames_;
+    std::unordered_map<std::string, ModuleInfo> loaded_modules_; // module name -> module info
+    std::unordered_map<std::string, ModuleInfo::Sym> registered_syms_;
+    std::vector<std::unique_ptr<Routine>> routines_; // [module1.protos[0], module1.protos[1], ..., module2.protos[0], ...]
+    std::vector<std::unique_ptr<Value>> temp_roots_;
 
-    StackFrame* curFrame = nullptr;
+    StackFrame* cur_frame_ = nullptr;
 
     /**
      * @brief 导入模块，已成功加载过的模块直接返回 true。
      * @return 是否导入成功；失败时模块不会被记录为已加载
      */
-    bool importModule(const Module* module);
+    bool import_module(const Module* module);
 
     /**
      * @brief 导入路径对应的模块，返回是否导入成功。
      */
-    bool importModule(const std::filesystem::path& path, bool isSrcFile);
+    bool import_module(const std::filesystem::path& path, bool is_src_file);
 
-    /// importModule 的实际实现，失败时返回 false 且不清理已加载记录。
-    bool importModuleImpl(const Module* module);
+    /// import_module 的实际实现，失败时返回 false 且不清理已加载记录。
+    bool import_module_impl(const Module* module);
     
     void execute();
 
-    void pushFrame(Routine* routine);
-    void pushNativeFrame(uint32_t localCount);
-    void popFrame();
+    void push_frame(Routine* routine);
+    void push_native_frame(uint32_t local_count);
+    void pop_frame();
 
-    static void defaultErrorHandler(const Error& error) {
+    static void default_error_handler(const Error& error) {
         if (error.type == Error::RuntimeError) {
-            std::cout << std::format("[Runtime Error][line {} in {}]: {}\n", error.line, error.moduleName, error.message);
+            std::cout << std::format("[Runtime Error][line {} in {}]: {}\n", error.line, error.module_name, error.message);
         } else {
             std::cout << std::format("[VM Error]: {}\n", error.message);
         }
     }
 
-    static uint32_t getLine(const Routine* routine, uint32_t ip) {
-        if (routine->lineInfo.empty()) return 0;
-        int left = 0, right = routine->lineInfo.size();
+    static uint32_t get_line(const Routine* routine, uint32_t ip) {
+        if (routine->line_info.empty()) return 0;
+        int left = 0, right = routine->line_info.size();
         while (left < right) {
             int mid = left + (right - left) / 2;
-            if (routine->lineInfo[mid].first > ip) {
+            if (routine->line_info[mid].first > ip) {
                 right = mid;
             } else {
                 left = mid + 1;
             }
         }
-        return left > 0 ? routine->lineInfo[left - 1].second : 0;
+        return left > 0 ? routine->line_info[left - 1].second : 0;
     }
 
 public:
@@ -449,34 +449,34 @@ public:
         String* null;     ///< 内置字面量 "null"
     };
     /// 已驻留的协议方法名/类型名字符串实例。
-    const Strings STRINGS = { // TODO: 做成一个静态常量池, 用数组下标来索引, 可用于 switch 分派.
-        internString("_iter"),
-        internString("_next"),
-        internString("_equals"),
-        internString("_init"),
-        internString("size"),
-        internString("add"),
-        internString("len"),
-        internString("Null"),
-        internString("Int"),
-        internString("Float"),
-        internString("Bool"),
-        internString("String"),
-        internString("Object"),
-        internString("Error"),
-        internString("Block"),
-        internString("Array"),
-        internString("Map"),
-        internString("Function"),
-        internString("Class"),
-        internString("Instance"),
-        internString("Iterator"),
-        internString("StrObj"),
-        internString("UserData"),
-        internString("NativeClass"),
-        internString("true"),
-        internString("false"),
-        internString("null")
+    const Strings strings = { // TODO: 做成一个静态常量池, 用数组下标来索引, 可用于 switch 分派.
+        intern_string("_iter"),
+        intern_string("_next"),
+        intern_string("_equals"),
+        intern_string("_init"),
+        intern_string("size"),
+        intern_string("add"),
+        intern_string("len"),
+        intern_string("Null"),
+        intern_string("Int"),
+        intern_string("Float"),
+        intern_string("Bool"),
+        intern_string("String"),
+        intern_string("Object"),
+        intern_string("Error"),
+        intern_string("Block"),
+        intern_string("Array"),
+        intern_string("Map"),
+        intern_string("Function"),
+        intern_string("Class"),
+        intern_string("Instance"),
+        intern_string("Iterator"),
+        intern_string("StrObj"),
+        intern_string("UserData"),
+        intern_string("NativeClass"),
+        intern_string("true"),
+        intern_string("false"),
+        intern_string("null")
     };
 };
 
@@ -498,14 +498,14 @@ public:
      * @brief 构造 VM 异常。
      * @param type 错误类型
      */
-    explicit VMException(Type type) : type(type) {}
+    explicit VMException(Type type) : type_(type) {}
 
     /**
      * @brief 返回错误描述文本。
      * @return 以空字符结尾的错误描述字符串
      */
     const char* what() const noexcept override {
-        switch(type) {
+        switch(type_) {
             case Type::StackOverflow:       return "VMException: Stack overflow";
             case Type::HeapLimitExceeded:   return "VMException: Heap limit exceeded";
             case Type::OutOfMemory:         return "VMException: Out of memory";
@@ -517,10 +517,10 @@ public:
      * @brief 返回错误类型。
      * @return 错误类型
      */
-    Type getType() const noexcept { return this->type; }
+    Type type() const noexcept { return this->type_; }
 
 private:
-    Type type;
+    Type type_;
 };
 
 }

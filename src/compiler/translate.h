@@ -21,24 +21,24 @@ public:
     struct Scope{
         struct Sym{
             uint32_t index;
-            bool isMutable;
+            bool is_mutable;
         };
         std::unordered_map<std::string, Sym> symbols;
     };
-    void enterScope();
-    void exitScope();
-    uint32_t declare(const std::string& name, bool isMutable);
+    void enter_scope();
+    void exit_scope();
+    uint32_t declare(const std::string& name, bool is_mutable);
     const Scope::Sym* resolve(const std::string& name) const;
     void reset();
     
-    bool empty(){ return scopes.empty(); }
-    uint32_t getMaxIndex() const { return maxIndex; }
+    bool empty(){ return scopes_.empty(); }
+    uint32_t max_index() const { return max_index_; }
 
 private:
-    std::vector<std::unique_ptr<Scope>> scopes;
-    std::vector<uint32_t> savedNextIndices; 
-    uint32_t nextIndex = 0;
-    uint32_t maxIndex = 0;
+    std::vector<std::unique_ptr<Scope>> scopes_;
+    std::vector<uint32_t> saved_next_indices_; 
+    uint32_t next_index_ = 0;
+    uint32_t max_index_ = 0;
 };
 
 class Translator : public Visitor {
@@ -47,149 +47,149 @@ public:
 
     void visit(AST::Program& program) override;
     void visit(AST::Import& import) override;
-    void visit(AST::VarDec& varDec) override;
-    void visit(AST::FuncDec& funcDec) override;
-    void visit(AST::ClassDec& classDec) override;
-    void visit(AST::BlockStmt& blockStmt) override;
-    void visit(AST::ExpStmt& expStmt) override;
-    void visit(AST::AssignStmt& assignStmt) override;
-    void visit(AST::VarDecStmt& varDecStmt) override;
-    void visit(AST::IfStmt& ifStmt) override;
-    void visit(AST::WhileStmt& whileStmt) override;
-    void visit(AST::ForStmt& forStmt) override;
-    void visit(AST::ReturnStmt& returnStmt) override;
-    void visit(AST::BreakStmt& breakStmt) override;
-    void visit(AST::ContinueStmt& continueStmt) override;
-    void visit(AST::EmptyStmt& emptyStmt) override;
-    void visit(AST::ConditionalExp& conditionalExp) override;
-    void visit(AST::BinaryExp& binaryExp) override;
-    void visit(AST::UnaryExp& unaryExp) override;
-    void visit(AST::CallExp& callExp) override;
-    void visit(AST::MethodCallExp& methodCallExp) override;
-    void visit(AST::SuperCallExp& superCallExp) override;
-    void visit(AST::MemberAccessExp& memberAccessExp) override;
-    void visit(AST::IndexAccessExp& indexAccessExp) override;
-    void visit(AST::IdentifierExp& identifierExp) override;
-    void visit(AST::ThisExp& thisExp) override;
-    void visit(AST::ArrayExp& arrayExp) override;
-    void visit(AST::MapExp& mapExp) override;
-    void visit(AST::IntLitExp& intLitExp) override;
-    void visit(AST::FloatLitExp& floatLitExp) override;
-    void visit(AST::StrLitExp& strLitExp) override;
-    void visit(AST::BoolLitExp& boolLitExp) override;
-    void visit(AST::NullLitExp& nullLitExp) override;
-    void visit(AST::ArrayLitExp& arrayLitExp) override;
-    void visit(AST::MapLitExp& mapLitExp) override;
-    void visit(AST::FuncLitExp& funcLitExp) override;
+    void visit(AST::VarDec& var_dec) override;
+    void visit(AST::FuncDec& func_dec) override;
+    void visit(AST::ClassDec& class_dec) override;
+    void visit(AST::BlockStmt& block_stmt) override;
+    void visit(AST::ExpStmt& exp_stmt) override;
+    void visit(AST::AssignStmt& assign_stmt) override;
+    void visit(AST::VarDecStmt& var_dec_stmt) override;
+    void visit(AST::IfStmt& if_stmt) override;
+    void visit(AST::WhileStmt& while_stmt) override;
+    void visit(AST::ForStmt& for_stmt) override;
+    void visit(AST::ReturnStmt& return_stmt) override;
+    void visit(AST::BreakStmt& break_stmt) override;
+    void visit(AST::ContinueStmt& continue_stmt) override;
+    void visit(AST::EmptyStmt& empty_stmt) override;
+    void visit(AST::ConditionalExp& conditional_exp) override;
+    void visit(AST::BinaryExp& binary_exp) override;
+    void visit(AST::UnaryExp& unary_exp) override;
+    void visit(AST::CallExp& call_exp) override;
+    void visit(AST::MethodCallExp& method_call_exp) override;
+    void visit(AST::SuperCallExp& super_call_exp) override;
+    void visit(AST::MemberAccessExp& member_access_exp) override;
+    void visit(AST::IndexAccessExp& index_access_exp) override;
+    void visit(AST::IdentifierExp& identifier_exp) override;
+    void visit(AST::ThisExp& this_exp) override;
+    void visit(AST::ArrayExp& array_exp) override;
+    void visit(AST::MapExp& map_exp) override;
+    void visit(AST::IntLitExp& int_lit_exp) override;
+    void visit(AST::FloatLitExp& float_lit_exp) override;
+    void visit(AST::StrLitExp& str_lit_exp) override;
+    void visit(AST::BoolLitExp& bool_lit_exp) override;
+    void visit(AST::NullLitExp& null_lit_exp) override;
+    void visit(AST::ArrayLitExp& array_lit_exp) override;
+    void visit(AST::MapLitExp& map_lit_exp) override;
+    void visit(AST::FuncLitExp& func_lit_exp) override;
 
 private:
     // State
-    Module* module = nullptr;
-    std::unordered_map<std::string, std::string> aliasToModule; 
+    Module* module_ = nullptr;
+    std::unordered_map<std::string, std::string> alias_to_module_; 
     
-    uint32_t lineno = 1;
+    uint32_t lineno_ = 1;
     struct FuncState {
         Proto* proto = nullptr;
-        bool inMethod = false;
-        ScopeManager scopeMgr;
+        bool in_method = false;
+        ScopeManager scope_mgr;
 
-        std::stack<std::vector<uint32_t>> breakPosStack;
-        std::stack<std::vector<uint32_t>> continuePosStack;
+        std::stack<std::vector<uint32_t>> break_pos_stack;
+        std::stack<std::vector<uint32_t>> continue_pos_stack;
     };
-    std::unique_ptr<FuncState> curFunc;
+    std::unique_ptr<FuncState> cur_func_;
 
-    uint32_t pushOpcode(Opcode opcode) {
-        uint32_t offset = curFunc->proto->bytecode.size();
-        curFunc->proto->bytecode.push_back(static_cast<uint8_t>(opcode));
+    uint32_t push_opcode(Opcode opcode) {
+        uint32_t offset = cur_func_->proto->bytecode.size();
+        cur_func_->proto->bytecode.push_back(static_cast<uint8_t>(opcode));
         return offset;
     }
 
-    uint32_t push1B(uint8_t value) {
-        uint32_t offset = curFunc->proto->bytecode.size();
-        curFunc->proto->bytecode.push_back(value);
+    uint32_t push_1b(uint8_t value) {
+        uint32_t offset = cur_func_->proto->bytecode.size();
+        cur_func_->proto->bytecode.push_back(value);
         return offset;
     }
 
-    uint32_t push4B(uint32_t value){
-        curFunc->proto->bytecode.resize(curFunc->proto->bytecode.size() + 4);
-        uint32_t offset = curFunc->proto->bytecode.size() - 4;
-        std::memcpy(curFunc->proto->bytecode.data() + offset, &value, 4);
+    uint32_t push_4b(uint32_t value){
+        cur_func_->proto->bytecode.resize(cur_func_->proto->bytecode.size() + 4);
+        uint32_t offset = cur_func_->proto->bytecode.size() - 4;
+        std::memcpy(cur_func_->proto->bytecode.data() + offset, &value, 4);
         return offset;
     }
 
-    uint32_t set4B(uint32_t offset, uint32_t value){
-        std::memcpy(curFunc->proto->bytecode.data() + offset, &value, 4);
+    uint32_t set_4b(uint32_t offset, uint32_t value){
+        std::memcpy(cur_func_->proto->bytecode.data() + offset, &value, 4);
         return offset;
     }
 
-    uint32_t skip4B(){
-        curFunc->proto->bytecode.resize(curFunc->proto->bytecode.size() + 4);
-        return curFunc->proto->bytecode.size() - 4;
+    uint32_t skip_4b(){
+        cur_func_->proto->bytecode.resize(cur_func_->proto->bytecode.size() + 4);
+        return cur_func_->proto->bytecode.size() - 4;
     }
 
-    uint32_t getLabel() {
-        return curFunc->proto->bytecode.size();
+    uint32_t get_label() {
+        return cur_func_->proto->bytecode.size();
     }
 
-    void callBuiltin(Builtin builtin) {
-        pushOpcode(Opcode::CallBuiltin);
-        curFunc->proto->bytecode.push_back(static_cast<uint8_t>(builtin));
+    void call_builtin(Builtin builtin) {
+        push_opcode(Opcode::CallBuiltin);
+        cur_func_->proto->bytecode.push_back(static_cast<uint8_t>(builtin));
     }
 
     // const
-    uint32_t makeConstIdx(CompileValue val) {
-        for(size_t i = 0; i < curFunc->proto->constants.size(); ++i){
-            if(curFunc->proto->constants[i] == val){
+    uint32_t make_const_idx(CompileValue val) {
+        for(size_t i = 0; i < cur_func_->proto->constants.size(); ++i){
+            if(cur_func_->proto->constants[i] == val){
                 return i;
             }
         }
-        curFunc->proto->constants.emplace_back(std::move(val));
-        return curFunc->proto->constants.size() - 1;
+        cur_func_->proto->constants.emplace_back(std::move(val));
+        return cur_func_->proto->constants.size() - 1;
     }
 
-    void recordGlobalSym(const std::string& name, const std::string& moduleName, uint32_t pos) {
-        if(moduleName.empty()){
-            auto it = module->globalSyms.find(name);
-            if(it == module->globalSyms.end()){
-                auto it = std::find(module->externalSyms.begin(), module->externalSyms.end(), ExtSymbol{name, ""});
-                if(it == module->externalSyms.end()){
-                    module->externalSyms.push_back({name, ""});
-                    it = module->externalSyms.end() - 1;
+    void record_global_sym(const std::string& name, const std::string& module_name, uint32_t pos) {
+        if(module_name.empty()){
+            auto it = module_->global_syms.find(name);
+            if(it == module_->global_syms.end()){
+                auto it = std::find(module_->external_syms.begin(), module_->external_syms.end(), ExtSymbol{name, ""});
+                if(it == module_->external_syms.end()){
+                    module_->external_syms.push_back({name, ""});
+                    it = module_->external_syms.end() - 1;
                 }
-                it->relocations.push_back({curFunc->proto->index, pos});
+                it->relocations.push_back({cur_func_->proto->index, pos});
             } else {
-                it->second.relocations.push_back({curFunc->proto->index, pos});
+                it->second.relocations.push_back({cur_func_->proto->index, pos});
             }
         } else {
-            auto it = std::find(module->externalSyms.begin(), module->externalSyms.end(), ExtSymbol{name, moduleName});
-            if(it == module->externalSyms.end()){
-                module->externalSyms.push_back({name, moduleName});
-                it = module->externalSyms.end() - 1;
+            auto it = std::find(module_->external_syms.begin(), module_->external_syms.end(), ExtSymbol{name, module_name});
+            if(it == module_->external_syms.end()){
+                module_->external_syms.push_back({name, module_name});
+                it = module_->external_syms.end() - 1;
             }
-            it->relocations.push_back({curFunc->proto->index, pos});
+            it->relocations.push_back({cur_func_->proto->index, pos});
         }
     }
 
-    const BuiltinDesc* findBuiltin(const std::string& name) {
-        for(int i = 0; i < builtinTableSize; ++i){
-            if(builtinTable[i].funcName == name){
-                return &builtinTable[i];
+    const BuiltinDesc* find_builtin(const std::string& name) {
+        for(int i = 0; i < kBuiltinTableSize; ++i){
+            if(kBuiltinTable[i].func_name == name){
+                return &kBuiltinTable[i];
             }
         }
         return nullptr;
     }
 
-    void recordLineno(uint32_t nodeLineno){
-        assert(curFunc);
-        if(lineno != nodeLineno) {
-            curFunc->proto->lineInfo.push_back({static_cast<uint32_t>(curFunc->proto->bytecode.size()), nodeLineno});
-            lineno = nodeLineno;
+    void record_lineno(uint32_t node_lineno){
+        assert(cur_func_);
+        if(lineno_ != node_lineno) {
+            cur_func_->proto->line_info.push_back({static_cast<uint32_t>(cur_func_->proto->bytecode.size()), node_lineno});
+            lineno_ = node_lineno;
         }
     }
 
-    std::unique_ptr<CompileValue> getValue(const AST::LiteralExp* exp);
-    uint32_t compileFunctionProto(const std::vector<std::string>& params, AST::BlockStmt* body, bool isMethod = false);
-    int calcMaxStackSize(const std::vector<uint8_t>& bytecode);
+    std::unique_ptr<CompileValue> get_value(const AST::LiteralExp* exp);
+    uint32_t compile_function_proto(const std::vector<std::string>& params, AST::BlockStmt* body, bool is_method = false);
+    int calc_max_stack_size(const std::vector<uint8_t>& bytecode);
 };
 
 } // namespace Zeta

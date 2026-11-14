@@ -12,35 +12,35 @@ CompileErrorCollector& CompileErrorCollector::get() {
     return instance;
 }
 
-void CompileErrorCollector::addError(const CompileError& error) {
-    errors.push_back(error);
+void CompileErrorCollector::add_error(const CompileError& error) {
+    errors_.push_back(error);
 }
 
-bool CompileErrorCollector::hasErrors() const {
-    return !errors.empty();
+bool CompileErrorCollector::has_errors() const {
+    return !errors_.empty();
 }
 
-const std::vector<CompileError>& CompileErrorCollector::getErrors() const {
-    return errors;
+const std::vector<CompileError>& CompileErrorCollector::errors() const {
+    return errors_;
 }
 
-void CompileErrorCollector::printAll() const {
-    for (const auto& error : errors) {
+void CompileErrorCollector::print_all() const {
+    for (const auto& error : errors_) {
         std::cout << std::format("{}", error);
     }
-    std::cout << std::format("Total errors: {}", errors.size()) << std::endl;
+    std::cout << std::format("Total errors: {}", errors_.size()) << std::endl;
 }
 
-std::string CompileErrorCollector::getAllAsString() const {
+std::string CompileErrorCollector::get_all_as_string() const {
     std::ostringstream result;
-    for (const auto& error : errors) {
+    for (const auto& error : errors_) {
         result << std::format("{}\n", error);
     }
     return result.str();
 }
 
 void CompileErrorCollector::clear() {
-    errors.clear();
+    errors_.clear();
 }
 
 } // namespace Zeta

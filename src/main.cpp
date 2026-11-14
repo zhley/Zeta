@@ -19,13 +19,13 @@ enum class Action {
 
 // VM startup parameters, corresponding to Zeta::VM::Config
 struct RuntimeConfig {
-    int stackSize = ZETA_DEFAULT_STACK_SIZE;       // KiB
-    int initHeapSize = ZETA_DEFAULT_INIT_HEAP_SIZE; // KiB
-    int maxHeapSize = ZETA_DEFAULT_MAX_HEAP_SIZE;   // KiB, -1 means unlimited
-    std::vector<std::string> moduleSearchPaths;
+    int stack_size = ZETA_DEFAULT_STACK_SIZE;       // KiB
+    int init_heap_size = ZETA_DEFAULT_INIT_HEAP_SIZE; // KiB
+    int max_heap_size = ZETA_DEFAULT_MAX_HEAP_SIZE;   // KiB, -1 means unlimited
+    std::vector<std::string> module_search_paths;
 };
 
-void printUsage(const char* program) {
+void print_usage(const char* program) {
     std::cout
         << "Usage: " << program << " <options> <file>\n\n"
         << "Options:\n"
@@ -53,15 +53,15 @@ void printUsage(const char* program) {
         << "                                    multiple times (default: none)\n";
 }
 
-// Replace the extension of a source path with newExt to get the default output
+// Replace the extension of a source path with new_ext to get the default output
 // path, e.g. "foo.zt" -> "foo.ztc"
-std::string replaceExtension(const std::string& path, const std::string& newExt) {
+std::string replace_extension(const std::string& path, const std::string& new_ext) {
     size_t dot = path.find_last_of('.');
-    if (dot == std::string::npos) return path + newExt;
-    return path.substr(0, dot) + newExt;
+    if (dot == std::string::npos) return path + new_ext;
+    return path.substr(0, dot) + new_ext;
 }
 
-bool parseInt(const std::string& opt, const std::string& value, int& out) {
+bool parse_int(const std::string& opt, const std::string& value, int& out) {
     try {
         size_t pos = 0;
         out = std::stoi(value, &pos);
@@ -72,14 +72,14 @@ bool parseInt(const std::string& opt, const std::string& value, int& out) {
     }
 }
 
-int compileSource(const std::string& srcPath, const std::string& outPath) {
+int compile_source(const std::string& src_path, const std::string& out_path) {
     std::string error;
-    std::unique_ptr<Zeta::Module> module = Zeta::compileModule(srcPath, &error);
+    std::unique_ptr<Zeta::Module> module = Zeta::compile_module(src_path, &error);
     if (!error.empty()) {
         std::cerr << "Failed to compile: " << error << std::endl;
         return 1;
     }
-    Zeta::serializeModule(module.get(), outPath, &error);
+    Zeta::serialize_module(module.get(), out_path, &error);
     if (!error.empty()) {
         std::cerr << "Failed to serialize: " << error << std::endl;
         return 1;
@@ -87,65 +87,65 @@ int compileSource(const std::string& srcPath, const std::string& outPath) {
     return 0;
 }
 
-int runModule(const std::unique_ptr<Zeta::Module>& module, const RuntimeConfig& config) {
-    bool runtimeErrorOccurred = false;
-    Zeta::VM vm(Zeta::VM::Config{config.stackSize, config.initHeapSize, config.maxHeapSize, config.moduleSearchPaths});
-    vm.setErrorHandler([&runtimeErrorOccurred](const Zeta::VM::Error& error) {
+int run_module(const std::unique_ptr<Zeta::Module>& module, const RuntimeConfig& config) {
+    bool runtime_error_occurred = false;
+    Zeta::VM vm(Zeta::VM::Config{config.stack_size, config.init_heap_size, config.max_heap_size, config.module_search_paths});
+    vm.set_error_handler([&runtime_error_occurred](const Zeta::VM::Error& error) {
         if (error.type == Zeta::VM::Error::RuntimeError) {
-            std::cerr << std::format("[Runtime Error][line {} in {}]: {}\n", error.line, error.moduleName, error.message);
+            std::cerr << std::format("[Runtime Error][line {} in {}]: {}\n", error.line, error.module_name, error.message);
         } else {
             std::cerr << std::format("[VM Error]: {}\n", error.message);
         }
-        runtimeErrorOccurred = true;
+        runtime_error_occurred = true;
     });
-    if (!vm.loadModule(module.get())) {
+    if (!vm.load_module(module.get())) {
         return 1;
     }
     try {
-        int mainIndex = vm.findGlobal(module->name, "main");
-        if (mainIndex == -1) {
+        int main_index = vm.find_global(module->name, "main");
+        if (main_index == -1) {
             std::cerr << std::format("Function main not found in module {}", module->name) << std::endl;
             return 1;
         }
-        vm.push(vm.getGlobal(mainIndex));
+        vm.push(vm.get_global(main_index));
         vm.call(0);
         vm.pop();
     } catch (const Zeta::VMException& e) {
         std::cerr << e.what() << std::endl;
         return 2;
     }
-    if (runtimeErrorOccurred) return 3;
+    if (runtime_error_occurred) return 3;
     return 0;
 }
 
-int runSource(const std::string& srcPath, const RuntimeConfig& config) {
+int run_source(const std::string& src_path, const RuntimeConfig& config) {
     std::string error;
-    std::unique_ptr<Zeta::Module> module = Zeta::compileModule(srcPath, &error);
+    std::unique_ptr<Zeta::Module> module = Zeta::compile_module(src_path, &error);
     if (!error.empty()) {
         std::cerr << "Failed to compile: " << error << std::endl;
         return 1;
     }
-    return runModule(module, config);
+    return run_module(module, config);
 }
 
-int runBytecode(const std::string& bcPath, const RuntimeConfig& config) {
+int run_bytecode(const std::string& bc_path, const RuntimeConfig& config) {
     std::string error;
-    std::unique_ptr<Zeta::Module> module = Zeta::deserializeModule(bcPath, &error);
+    std::unique_ptr<Zeta::Module> module = Zeta::deserialize_module(bc_path, &error);
     if (!error.empty()) {
         std::cerr << "Failed to deserialize: " << error << std::endl;
         return 1;
     }
-    return runModule(module, config);
+    return run_module(module, config);
 }
 
-int dumpModule(const std::string& bcPath, const std::string& outPath) {
+int dump_module(const std::string& bc_path, const std::string& out_path) {
     std::string error;
-    std::unique_ptr<Zeta::Module> module = Zeta::deserializeModule(bcPath, &error);
+    std::unique_ptr<Zeta::Module> module = Zeta::deserialize_module(bc_path, &error);
     if (!error.empty()) {
         std::cerr << "Failed to deserialize: " << error << std::endl;
         return 1;
     }
-    Zeta::printModule(module.get(), outPath);
+    Zeta::print_module(module.get(), out_path);
     return 0;
 }
 
@@ -161,18 +161,18 @@ int dumpModule(const std::string& bcPath, const std::string& outPath) {
 // 3: zeta runtime error
 int main(int argc, char* argv[]) {
     Action action = Action::None;
-    std::string inputPath;
-    std::string outputPath;
-    RuntimeConfig runtimeConfig;
-    bool printVersion = false;
-    bool printHelp = false;
+    std::string input_path;
+    std::string output_path;
+    RuntimeConfig runtime_config;
+    bool print_version = false;
+    bool print_help = false;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg(argv[i]);
         if (arg == "-v" || arg == "--version") {
-            printVersion = true;
+            print_version = true;
         } else if (arg == "-h" || arg == "--help") {
-            printHelp = true;
+            print_help = true;
         } else if (arg == "-c" || arg == "--compile") {
             action = Action::Compile;
         } else if (arg == "-r" || arg == "--run") {
@@ -184,71 +184,71 @@ int main(int argc, char* argv[]) {
                 std::cerr << "Option " << arg << " requires a file name" << std::endl;
                 return 1;
             }
-            outputPath = argv[++i];
+            output_path = argv[++i];
         } else if (arg == "-s" || arg == "--stack-size") {
             if (i + 1 >= argc) {
                 std::cerr << "Option " << arg << " requires an integer value (KiB)" << std::endl;
                 return 1;
             }
-            if (!parseInt(arg, argv[++i], runtimeConfig.stackSize)) return 1;
+            if (!parse_int(arg, argv[++i], runtime_config.stack_size)) return 1;
         } else if (arg == "-i" || arg == "--init-heap-size") {
             if (i + 1 >= argc) {
                 std::cerr << "Option " << arg << " requires an integer value (KiB)" << std::endl;
                 return 1;
             }
-            if (!parseInt(arg, argv[++i], runtimeConfig.initHeapSize)) return 1;
+            if (!parse_int(arg, argv[++i], runtime_config.init_heap_size)) return 1;
         } else if (arg == "-m" || arg == "--max-heap-size") {
             if (i + 1 >= argc) {
                 std::cerr << "Option " << arg << " requires an integer value (KiB)" << std::endl;
                 return 1;
             }
-            if (!parseInt(arg, argv[++i], runtimeConfig.maxHeapSize)) return 1;
+            if (!parse_int(arg, argv[++i], runtime_config.max_heap_size)) return 1;
         } else if (arg == "-p" || arg == "--module-search-path") {
             if (i + 1 >= argc) {
                 std::cerr << "Option " << arg << " requires a path" << std::endl;
                 return 1;
             }
-            runtimeConfig.moduleSearchPaths.push_back(argv[++i]);
+            runtime_config.module_search_paths.push_back(argv[++i]);
         } else if (!arg.empty() && arg[0] == '-') {
             std::cerr << "Unknown option: " << arg << std::endl;
             return 1;
         } else {
-            inputPath = arg;
+            input_path = arg;
         }
     }
 
-    if (printVersion) {
+    if (print_version) {
         std::cout << ZETA_VERSION_STR << std::endl;
         return 0;
     }
-    if (printHelp) {
-        printUsage(argv[0]);
+    if (print_help) {
+        print_usage(argv[0]);
         return 0;
     }
-    if (inputPath.empty()) {
+    if (input_path.empty()) {
         std::cerr << "Error: no input file" << std::endl << std::endl;
-        printUsage(argv[0]);
+        print_usage(argv[0]);
         return 1;
     }
 
     switch (action) {
         case Action::Compile: {
-            std::string outPath = outputPath.empty() ? replaceExtension(inputPath, ZETA_BC_EXT) : outputPath;
-            return compileSource(inputPath, outPath);
+            std::string out_path = output_path.empty() ? replace_extension(input_path, ZETA_BC_EXT) : output_path;
+            return compile_source(input_path, out_path);
         }
         case Action::Run: {
-            if (inputPath.ends_with(ZETA_BC_EXT)) {
-                return runBytecode(inputPath, runtimeConfig);
+            if (input_path.ends_with(ZETA_BC_EXT)) {
+                return run_bytecode(input_path, runtime_config);
             }
-            return runSource(inputPath, runtimeConfig);
+            return run_source(input_path, runtime_config);
         }
         case Action::Dump: {
-            std::string outPath = outputPath.empty() ? inputPath + ".dump" : outputPath;
-            return dumpModule(inputPath, outPath);
+            std::string out_path = output_path.empty() ? input_path + ".dump" : output_path;
+            return dump_module(input_path, out_path);
         }
         default: {
             // No action specified, run by default
-            return runSource(inputPath, runtimeConfig);
+            return run_source(input_path, runtime_config);
         }
     }
 }
