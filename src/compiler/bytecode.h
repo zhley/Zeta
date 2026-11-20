@@ -147,7 +147,7 @@ struct CompileValue{
         std::vector<std::pair<std::string, CompileValue>>* map_value;
         CompileFunction* func_value;
         CompileClass* class_value;
-    };
+    }; // TODO: 可改用 std::variant
 
     CompileValue() : type(Type::Null) {}
     CompileValue(int64_t i) : type(Type::Int), int_value(i) {}

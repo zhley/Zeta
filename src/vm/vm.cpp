@@ -1,10 +1,5 @@
 #include "vm.h"
 
-#include "compiler/bytecode.h"
-#include "compiler/compiler.h"
-#include "vm/gc.h"
-#include "vm/value.h"
-
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
@@ -14,6 +9,11 @@
 #include <format>
 #include <string_view>
 #include <utility>
+
+#include "compiler/bytecode.h"
+#include "compiler/compiler.h"
+#include "vm/gc.h"
+#include "vm/value.h"
 
 // NOTE: VM 不会校验编译模块的合法性, 假设所有输入的模块都是合法的, 任何不合预期的模块输入都使用断言终止
 
@@ -27,10 +27,14 @@ todolist:
 */
 
 // TODO: 写一个静态分析器, 专门检查 C++ 代码中是否有变量在可能触发 GC 的过程之后使用了未更新的 VM 堆上指针.
-
 // TODO: 报错打印栈帧
+// TODO: 性能评测与优化
 
 namespace Zeta {
+
+#define ZETA_STRING(str) string_table_.get_pre_interned(StringTable::GET_PRE_INDEX(str))
+
+VM::StringTable VM::string_table_;
 
 VM::VM(Config config, ErrorHandler handler) : config_(config), error_handler_(handler) {
     stack_.base = static_cast<Value*>(std::malloc(config.stack_size * 1024));
@@ -280,11 +284,11 @@ void VM::new_instance(int argc) {
         Class* cls = static_cast<Class*>(class_val.ptr_value);
         Instance* instance = gc_->allocate<Instance>(gc_.get(), cls);
         // call constructor if exists
-        auto ctor_val_opt = cls->methods_->get(strings._init);
+        auto ctor_val_opt = cls->methods_->get(ZETA_STRING("_init"));
         if(ctor_val_opt.has_value()) {
             push(Value(instance));
             gc_->unlock();
-            call_method(strings._init, argc);
+            call_method(ZETA_STRING("_init"), argc);
         } else {
             if (argc > 0) {
                 report_error("No constructor found, but arguments were provided", Error::Type::RuntimeError);
@@ -1036,7 +1040,7 @@ void VM::execute() {
                         Object* a_obj = a.ptr_value;
                         if(a_obj->type_ == Object::Type::Instance) {
                             Instance* a_inst = static_cast<Instance*>(a_obj);
-                            auto equals_method_opt = a_inst->cls_->methods_->get(strings._equals);
+                            auto equals_method_opt = a_inst->cls_->methods_->get(ZETA_STRING("_equals"));
                             if(!equals_method_opt.has_value()) {
                                 PUSH(Value(false));
                             } else {
@@ -1053,7 +1057,7 @@ void VM::execute() {
                             }
                         } else if(a_obj->type_ == Object::Type::UserData) {
                             PUSH(b);
-                            CALL_USERDATA_METHOD(a, strings._equals, 1);
+                            CALL_USERDATA_METHOD(a, ZETA_STRING("_equals"), 1);
                             Value ret = POP();
                             if(ret.type == Value::Type::Bool) {
                                 PUSH(ret);
@@ -1137,7 +1141,7 @@ void VM::execute() {
                         Object* a_obj = a.ptr_value;
                         if(a_obj->type_ == Object::Type::Instance) {
                             Instance* a_inst = static_cast<Instance*>(a_obj);
-                            auto equals_method_opt = a_inst->cls_->methods_->get(strings._equals);
+                            auto equals_method_opt = a_inst->cls_->methods_->get(ZETA_STRING("_equals"));
                             if(!equals_method_opt.has_value()) {
                                 PUSH(Value(true));
                             } else {
@@ -1154,7 +1158,7 @@ void VM::execute() {
                             }
                         } else if(a_obj->type_ == Object::Type::UserData) {
                             PUSH(b);
-                            CALL_USERDATA_METHOD(a, strings._equals, 1);
+                            CALL_USERDATA_METHOD(a, ZETA_STRING("_equals"), 1);
                             Value ret = POP();
                             if(ret.type == Value::Type::Bool) {
                                 PUSH(Value(!ret.bool_value));
@@ -1309,7 +1313,7 @@ void VM::execute() {
                     gc_->lock();
                     Class* cls = static_cast<Class*>(callee.ptr_value);
                     Instance* instance = gc_->allocate<Instance>(gc_.get(), cls);
-                    auto constructor = cls->methods_->get(strings._init);
+                    auto constructor = cls->methods_->get(ZETA_STRING("_init"));
                     if(constructor.has_value()) {
                         Value constructor_val = *constructor;
                         if (constructor_val.type == Value::Type::Function) {
@@ -1434,7 +1438,7 @@ void VM::execute() {
                 assert(name_val.type == Value::Type::String);
                 String* method_name = name_val.str_value;
                 if(obj_val.type == Value::Type::String) {
-                    if(method_name == strings.len){
+                    if(method_name == ZETA_STRING("len")){
                         if(arg_count != 0) {
                             report_error(std::format("Method \"len\" expects 0 arguments, but {} were provided", arg_count), Error::Type::RuntimeError);
                             push(Value::kError);
@@ -1451,7 +1455,7 @@ void VM::execute() {
                     Object* obj = obj_val.ptr_value;
                     switch(obj->type_) {
                         case Object::Type::Array: {
-                            if(method_name == strings.size) {
+                            if(method_name == ZETA_STRING("size")) {
                                 if(arg_count != 0) {
                                     report_error(std::format("Method \"size\" expects 0 arguments, but {} were provided", arg_count), Error::Type::RuntimeError);
                                     push(Value::kError);
@@ -1460,7 +1464,7 @@ void VM::execute() {
                                 Array* arr = static_cast<Array*>(obj);
                                 PUSH(Value(static_cast<int64_t>(arr->size_)));
                                 break;
-                            } else if (method_name == strings.add) {
+                            } else if (method_name == ZETA_STRING("add")) {
                                 GCLockGuard lock(gc_.get());
                                 if(arg_count != 1) {
                                     report_error(std::format("Method \"add\" expects 1 argument, but {} were provided", arg_count), Error::Type::RuntimeError);
@@ -1479,7 +1483,7 @@ void VM::execute() {
                             }
                         }
                         case Object::Type::Map: {
-                            if(method_name == strings.size) {
+                            if(method_name == ZETA_STRING("size")) {
                                 if(arg_count != 0) {
                                     report_error(std::format("Method \"size\" expects 0 arguments, but {} were provided", arg_count), Error::Type::RuntimeError);
                                     push(Value::kError);
@@ -1495,7 +1499,7 @@ void VM::execute() {
                             }
                         }
                         case Object::Type::StrObj: {
-                            if(method_name == strings.len) {
+                            if(method_name == ZETA_STRING("len")) {
                                 if(arg_count != 0) {
                                     report_error(std::format("Method \"len\" expects 0 arguments, but {} were provided", arg_count), Error::Type::RuntimeError);
                                     push(Value::kError);
@@ -1719,7 +1723,7 @@ void VM::execute() {
                             PUSH(Value(iter));
                         } else if (obj_val.ptr_value->type_ == Object::Type::Instance) {
                             Instance* instance = static_cast<Instance*>(obj_val.ptr_value);
-                            auto iter_method_opt = instance->cls_->methods_->get(strings._iter);
+                            auto iter_method_opt = instance->cls_->methods_->get(ZETA_STRING("_iter"));
                             if(!iter_method_opt.has_value()) {
                                 report_error(std::format("GetIter: class \"{}\" does not have an _iter method with 0 arguments", instance->cls_->name_->data_), Error::Type::RuntimeError);
                                 push(Value::kError);
@@ -1728,7 +1732,7 @@ void VM::execute() {
                             Value iter_method_val = *iter_method_opt;
                             CALL_METHOD(iter_method_val, obj_val, 0);
                         } else if (obj_val.ptr_value->type_ == Object::Type::UserData) {
-                            CALL_USERDATA_METHOD(obj_val, strings._iter, 0);
+                            CALL_USERDATA_METHOD(obj_val, ZETA_STRING("_iter"), 0);
                         } else {
                             report_error("GetIter: object must be an array, map, class instance or userdata", Error::Type::RuntimeError);
                             push(Value::kError);
@@ -1749,7 +1753,7 @@ void VM::execute() {
                             PUSH(next_val);
                         } else if (iter_val.ptr_value->type_ == Object::Type::Instance) {
                             Instance* instance = static_cast<Instance*>(iter_val.ptr_value);
-                            auto next_method_opt = instance->cls_->methods_->get(strings._next);
+                            auto next_method_opt = instance->cls_->methods_->get(ZETA_STRING("_next"));
                             if(!next_method_opt.has_value()) {
                                 report_error(std::format("IterNext: class \"{}\" does not have a _next method with 0 arguments", instance->cls_->name_->data_), Error::Type::RuntimeError);
                                 push(Value::kError);
@@ -1758,7 +1762,7 @@ void VM::execute() {
                             Value next_method_val = *next_method_opt;
                             CALL_METHOD(next_method_val, iter_val, 0);
                         } else if (iter_val.ptr_value->type_ == Object::Type::UserData) {
-                            CALL_USERDATA_METHOD(iter_val, strings._next, 0);
+                            CALL_USERDATA_METHOD(iter_val, ZETA_STRING("_next"), 0);
                         } else {
                             report_error("IterNext: object must be an iterator, class instance or userdata", Error::Type::RuntimeError);
                             push(Value::kError);
@@ -1887,27 +1891,27 @@ void VM::execute() {
                     case Builtin::Type: {
                         Value val = POP();
                         switch(val.type) {
-                            case Value::Type::Null: PUSH(Value(strings.Null)); break;
-                            case Value::Type::Bool: PUSH(Value(strings.Bool)); break;
-                            case Value::Type::Int: PUSH(Value(strings.Int)); break;
-                            case Value::Type::Float: PUSH(Value(strings.Float)); break;
-                            case Value::Type::String: PUSH(Value(strings.String_)); break;
-                            case Value::Type::Function: PUSH(Value(strings.Function)); break;
+                            case Value::Type::Null: PUSH(Value(ZETA_STRING("Null"))); break;
+                            case Value::Type::Bool: PUSH(Value(ZETA_STRING("Bool"))); break;
+                            case Value::Type::Int: PUSH(Value(ZETA_STRING("Int"))); break;
+                            case Value::Type::Float: PUSH(Value(ZETA_STRING("Float"))); break;
+                            case Value::Type::String: PUSH(Value(ZETA_STRING("String"))); break;
+                            case Value::Type::Function: PUSH(Value(ZETA_STRING("Function"))); break;
                             case Value::Type::Object: {
                                 switch(val.ptr_value->type_) {
-                                    case Object::Type::Array: PUSH(Value(strings.Array)); break;
-                                    case Object::Type::Map: PUSH(Value(strings.Map)); break;
-                                    case Object::Type::Class: PUSH(Value(strings.Class)); break;
-                                    case Object::Type::Instance: PUSH(Value(strings.Instance)); break;
-                                    case Object::Type::Iterator: PUSH(Value(strings.Iterator)); break;
-                                    case Object::Type::StrObj: PUSH(Value(strings.StrObj)); break;
-                                    case Object::Type::UserData: PUSH(Value(strings.UserData_)); break;
+                                    case Object::Type::Array: PUSH(Value(ZETA_STRING("Array"))); break;
+                                    case Object::Type::Map: PUSH(Value(ZETA_STRING("Map"))); break;
+                                    case Object::Type::Class: PUSH(Value(ZETA_STRING("Class"))); break;
+                                    case Object::Type::Instance: PUSH(Value(ZETA_STRING("Instance"))); break;
+                                    case Object::Type::Iterator: PUSH(Value(ZETA_STRING("Iterator"))); break;
+                                    case Object::Type::StrObj: PUSH(Value(ZETA_STRING("StrObj"))); break;
+                                    case Object::Type::UserData: PUSH(Value(ZETA_STRING("UserData"))); break;
                                     default: assert(false); break;
                                 }
                                 break;
                             }
-                            case Value::Type::NativeClass: PUSH(Value(strings.NativeClass)); break;
-                            case Value::Type::Error: PUSH(Value(strings.Error)); break;
+                            case Value::Type::NativeClass: PUSH(Value(ZETA_STRING("NativeClass"))); break;
+                            case Value::Type::Error: PUSH(Value(ZETA_STRING("Error"))); break;
                             default: assert(false); break;
                         }
                         break;
@@ -1969,9 +1973,9 @@ void VM::execute() {
                             StrObj* str_obj = gc_->allocate<StrObj>(gc_.get(), str.c_str(), str.size());
                             PUSH(Value(str_obj));
                         } else if(val.type == Value::Type::Bool) {
-                            PUSH(Value(val.bool_value ? strings.true_ : strings.false_));
+                            PUSH(Value(val.bool_value ? ZETA_STRING("true") : ZETA_STRING("false")));
                         } else if(val.type == Value::Type::Null) {
-                            PUSH(Value(strings.null));
+                            PUSH(Value(ZETA_STRING("null")));
                         } else {
                             report_error("Str: unexpected type", Error::Type::RuntimeError);
                             push(Value::kError);
@@ -2017,14 +2021,7 @@ void VM::execute() {
 }
 
 String* VM::intern_string(const std::string& str) {
-    auto it = string_table_.find(str);
-    if(it != string_table_.end()) {
-        return it->second.get();
-    }
-    auto interned = std::unique_ptr<String>(new String(str.c_str(), str.size()));
-    String* interned_ptr = interned.get();
-    string_table_[str] = std::move(interned);
-    return interned_ptr;
+    return string_table_.intern(str);
 }
 
 String* VM::intern_string(StrObj* str_obj) {

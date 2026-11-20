@@ -1,9 +1,9 @@
 #include "gc.h"
 
+#include <cassert>
+
 #include "vm.h"
 #include "vm/value.h"
-
-#include <cassert>
 
 #if defined(__GNUC__) || defined(__clang__)
     #pragma GCC optimize("no-strict-aliasing")

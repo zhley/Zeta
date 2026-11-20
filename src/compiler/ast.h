@@ -1,10 +1,11 @@
 #pragma once
 
-#include "visitor.h"
 #include <memory>
 #include <utility>
 #include <vector>
 #include <string>
+
+#include "visitor.h"
 
 #define ACCEPT void accept(Visitor& v) override { v.visit(*this); }
 

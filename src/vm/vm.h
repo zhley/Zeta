@@ -1,8 +1,5 @@
 #pragma once
 
-#include "value.h"
-#include "gc.h"
-
 #include <cstdint>
 #include <iostream>
 #include <unordered_map>
@@ -12,6 +9,9 @@
 #include <functional>
 #include <filesystem>
 #include <format>
+
+#include "value.h"
+#include "gc.h"
 
 /// 默认操作数栈大小（单位：KiB）
 #define ZETA_DEFAULT_STACK_SIZE 1024
@@ -328,14 +328,14 @@ public:
      * @param str 字符串内容
      * @return 驻留字符串指针
      */
-    String* intern_string(const std::string& str);
+    static String* intern_string(const std::string& str);
 
     /**
      * @brief 将 StrObj 的内容驻留为不可变 String。
      * @param str_obj 字符串对象
      * @return 驻留字符串指针
      */
-    String* intern_string(StrObj* str_obj);
+    static String* intern_string(StrObj* str_obj);
 
     /**
      * @brief 将错误报告给当前错误处理器。
@@ -363,7 +363,6 @@ private:
     std::vector<Value> global_;
     std::vector<std::unique_ptr<NativeClass>> native_classes_;
     std::unique_ptr<GC> gc_; // manage heap memory
-    std::unordered_map<std::string, std::unique_ptr<String>> string_table_; // for string interning.
 
     std::vector<StackFrame> stack_frames_;
     std::unordered_map<std::string, ModuleInfo> loaded_modules_; // module name -> module info
@@ -415,69 +414,100 @@ private:
         return left > 0 ? routine->line_info[left - 1].second : 0;
     }
 
-public:
-    /**
-     * @brief VM 内部驻留的协议方法名与内置类型名字符串集合。
-     */
-    struct Strings {
-        String* _iter;    ///< 迭代器协议方法名 "_iter"
-        String* _next;    ///< 迭代器协议方法名 "_next"
-        String* _equals;  ///< 相等协议方法名 "_equals"
-        String* _init;    ///< 构造方法名 "_init"
-        String* size;     ///< 内置属性名 "size"
-        String* add;      ///< 内置方法名 "add"
-        String* len;      ///< 内置属性名 "len"
-        String* Null;     ///< 内置类型名 "Null"
-        String* Int;      ///< 内置类型名 "Int"
-        String* Float;    ///< 内置类型名 "Float"
-        String* Bool;     ///< 内置类型名 "Bool"
-        String* String_;  ///< 内置类型名 "String"
-        String* Object;   ///< 内置类型名 "Object"
-        String* Error;    ///< 内置类型名 "Error"
-        String* Block;    ///< 内置类型名 "Block"
-        String* Array;    ///< 内置类型名 "Array"
-        String* Map;      ///< 内置类型名 "Map"
-        String* Function; ///< 内置类型名 "Function"
-        String* Class;    ///< 内置类型名 "Class"
-        String* Instance; ///< 内置类型名 "Instance"
-        String* Iterator; ///< 内置类型名 "Iterator"
-        String* StrObj;   ///< 内置类型名 "StrObj"
-        String* UserData_; ///< 内置类型名 "UserData"
-        String* NativeClass; ///< 内置类型名 "NativeClass"
-        String* true_;    ///< 内置字面量 "true"
-        String* false_;   ///< 内置字面量 "false"
-        String* null;     ///< 内置字面量 "null"
+    class StringTable {
+
+#define ZETA_PRE_STRING_LIST(X) \
+    X(_iter) \
+    X(_next) \
+    X(_equals) \
+    X(_init) \
+    X(size) \
+    X(add) \
+    X(len) \
+    X(Null) \
+    X(Int) \
+    X(Float) \
+    X(Bool) \
+    X(String) \
+    X(Object) \
+    X(Error) \
+    X(Block) \
+    X(Array) \
+    X(Map) \
+    X(Function) \
+    X(Class) \
+    X(Instance) \
+    X(Iterator) \
+    X(StrObj) \
+    X(UserData) \
+    X(NativeClass) \
+    X(true) \
+    X(false) \
+    X(null)
+#define ZETA_X1(name) String(#name),
+#define ZETA_X2(name) IDX_##name,
+#define ZETA_X3(name) if (str == #name) return static_cast<int>(Index::IDX_##name);
+
+    enum class Index {
+        ZETA_PRE_STRING_LIST(ZETA_X2)
+        COUNT
     };
-    /// 已驻留的协议方法名/类型名字符串实例。
-    const Strings strings = { // TODO: 做成一个静态常量池, 用数组下标来索引, 可用于 switch 分派.
-        intern_string("_iter"),
-        intern_string("_next"),
-        intern_string("_equals"),
-        intern_string("_init"),
-        intern_string("size"),
-        intern_string("add"),
-        intern_string("len"),
-        intern_string("Null"),
-        intern_string("Int"),
-        intern_string("Float"),
-        intern_string("Bool"),
-        intern_string("String"),
-        intern_string("Object"),
-        intern_string("Error"),
-        intern_string("Block"),
-        intern_string("Array"),
-        intern_string("Map"),
-        intern_string("Function"),
-        intern_string("Class"),
-        intern_string("Instance"),
-        intern_string("Iterator"),
-        intern_string("StrObj"),
-        intern_string("UserData"),
-        intern_string("NativeClass"),
-        intern_string("true"),
-        intern_string("false"),
-        intern_string("null")
+
+    public:
+        inline static constexpr int kPreCount = static_cast<int>(Index::COUNT);
+
+        StringTable() {
+            for (auto& str : pre_interned_) {
+                table_.emplace(str.data(), &str);
+            }
+        }
+
+        ~StringTable() {
+            for (auto& pair : table_) {
+                if (pair.second >= pre_interned_ && pair.second < pre_interned_ + kPreCount) {
+                    continue;
+                }
+                delete pair.second;
+            }
+        }
+
+        String* intern(const std::string& str) {
+            auto it = table_.find(str);
+            if (it != table_.end()) {
+                return it->second;
+            }
+            String* new_str = new String(str.c_str(), str.length());
+            table_.emplace(str, new_str);
+            return new_str;
+        }
+
+        String* get_pre_interned(int index) {
+            assert(index >= 0 && index < kPreCount);
+            return &pre_interned_[index];
+        }
+
+        inline static consteval int GET_PRE_INDEX(std::string_view str) {
+            int i = -1;
+            ZETA_PRE_STRING_LIST(ZETA_X3)
+            throw "Invalid pre-interned string";
+        }
+
+        // for switch dispatch
+        int get_pre_index(String* str) {
+            return static_cast<int>(str - pre_interned_);
+        }
+
+    private:
+        std::unordered_map<std::string, String*> table_;
+        String pre_interned_[kPreCount] = { ZETA_PRE_STRING_LIST(ZETA_X1) };
+
+#undef ZETA_X3
+#undef ZETA_X2
+#undef ZETA_X1
+#undef ZETA_PRE_STRING_LIST
     };
+
+    static StringTable string_table_;
 };
 
 /**

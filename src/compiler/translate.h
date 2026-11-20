@@ -1,8 +1,5 @@
 #pragma once
 
-#include "bytecode.h"
-#include "visitor.h"
-
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -11,6 +8,9 @@
 #include <unordered_map>
 #include <vector>
 #include <algorithm>
+
+#include "bytecode.h"
+#include "visitor.h"
 
 namespace Zeta {
 

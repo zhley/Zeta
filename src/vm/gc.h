@@ -1,8 +1,8 @@
 #pragma once
 
-#include "value.h"
-
 #include <vector>
+
+#include "value.h"
 
 namespace Zeta {
 

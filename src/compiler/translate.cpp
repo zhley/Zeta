@@ -1,14 +1,14 @@
 #include "translate.h"
 
-#include "bytecode.h"
-#include "ast.h"
-#include "error.h"
-
 #include <cassert>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <vector>
+
+#include "bytecode.h"
+#include "ast.h"
+#include "error.h"
 
 // TODO: 需要做优化
 

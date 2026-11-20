@@ -104,6 +104,7 @@ struct Routine{
 
 // TODO: 删掉多余友元, 只保留 VM, GC.
 
+// TODO: using String_ = const String*;
 // immutable string
 // String directly managed by VM
 class String {
@@ -116,10 +117,6 @@ public:
     uint32_t length() const { return length_; }
     uint32_t hash() const { return hash_; }
 
-    ~String() {
-        std::free(data_);
-    }
-
 private:
     char* data_;
     uint32_t length_;
@@ -130,6 +127,12 @@ private:
         std::memcpy(data_, str, len);
         data_[len] = '\0';
         hash_ = Utils::hash_string(data_, len);
+    }
+
+    explicit String(const char* str) : String(str, std::strlen(str)) {}
+
+    ~String() {
+        std::free(data_);
     }
 };
 

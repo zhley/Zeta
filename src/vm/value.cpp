@@ -1,9 +1,9 @@
 #include "value.h"
 
-#include "gc.h"
-
 #include <cassert>
 #include <cstring>
+
+#include "gc.h"
 
 namespace Zeta {
 
