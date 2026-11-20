@@ -247,12 +247,12 @@ public:
         obj->gc_word_.marked = false;
         obj->gc_word_.forward = 0;
         if (!locked_) {
-            Value v(obj);
+            Value v(static_cast<T*>(obj));
             assert(newborn_ == nullptr);
             newborn_ = &v;
             new (obj) T(std::forward<Args>(args)...); // GC may be triggered when returning here
             newborn_ = nullptr;
-            return static_cast<T*>(v.ptr_value);
+            return static_cast<T*>(v.object_v);
         } else {
             return new (obj) T(std::forward<Args>(args)...); 
         }

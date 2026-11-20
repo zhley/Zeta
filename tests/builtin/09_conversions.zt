@@ -34,9 +34,9 @@ fn main() {
     assert(float(int(2.9)) == 2.0);
     assert(int(str(123)) == 123);
 
-    // str() returns a StrObj (runtime-allocated string)
+    // str() returns a runtime-allocated string, which is semantically a String
     var s = str(42);
-    assert(type(s) == "StrObj");
+    assert(type(s) == "String");
     assert(s == "42");
     assert(!(s is "42"));
 

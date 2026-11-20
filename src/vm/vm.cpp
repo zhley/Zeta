@@ -34,6 +34,32 @@ namespace Zeta {
 
 #define ZETA_STRING(str) string_table_.get_pre_interned(StringTable::GET_PRE_INDEX(str))
 
+namespace {
+
+// TODO: 要改
+void print_value(const Value& val) {
+    switch (val.type) {
+        case Value::Type::Null:   std::cout << "null"; break;
+        case Value::Type::Bool:   std::cout << (val.bool_v ? "true" : "false"); break;
+        case Value::Type::Int:    std::cout << val.int_v; break;
+        case Value::Type::Float:  std::cout << val.float_v; break;
+        case Value::Type::String: std::cout << val.string_v->data(); break;
+        case Value::Type::StrObj: std::cout << val.str_obj_v->data(); break;
+        case Value::Type::Error:  std::cout << "<error>"; break;
+        case Value::Type::Function:
+        case Value::Type::NativeFunc:   std::cout << "<function>"; break;
+        case Value::Type::Class:
+        case Value::Type::NativeClass:  std::cout << "<class>"; break;
+        case Value::Type::Instance:
+        case Value::Type::Iterator:
+        case Value::Type::UserData:     std::cout << "<instance>"; break;
+        case Value::Type::Array:  std::cout << "<array>"; break;
+        case Value::Type::Map:    std::cout << "<map>"; break;
+    }
+}
+
+} // namespace
+
 VM::StringTable VM::string_table_;
 
 VM::VM(Config config, ErrorHandler handler) : config_(config), error_handler_(handler) {
@@ -88,11 +114,11 @@ int VM::register_native_function(const std::string& name, NativeFunction func) {
 
 void VM::register_native_method(const std::string& method_name, NativeFunction method) {
     Value class_val = pop();
-    if (class_val.type != Value::Type::Object || class_val.ptr_value->type() != Object::Type::Class) {
+    if (class_val.type != Value::Type::Class) {
         report_error("registerNativeMethod() expects a Class object", Error::Type::RuntimeError);
         return;
     }
-    Class* cls = static_cast<Class*>(class_val.ptr_value); 
+    Class* cls = class_val.class_v; 
     cls->methods_->set(intern_string(method_name), Value(method));
 }
 
@@ -186,13 +212,13 @@ void VM::set_global(uint32_t index, Value val) {
 void VM::call(int argc) {
     Value func_val = pop();
     if(func_val.type == Value::Type::Function) {
-        if (argc != func_val.func_value->arity) {
-            report_error(std::format("Function expects {} arguments, but {} were provided", func_val.func_value->arity, argc), Error::Type::RuntimeError);
+        if (argc != func_val.func_v->arity) {
+            report_error(std::format("Function expects {} arguments, but {} were provided", func_val.func_v->arity, argc), Error::Type::RuntimeError);
             cur_frame_->top -= argc;
             push(Value::kError);
             return;
         }
-        push_frame(func_val.func_value);
+        push_frame(func_val.func_v);
         StackFrame* prev_frame = cur_frame_ - 1;
         std::memcpy(cur_frame_->base, prev_frame->top - argc, argc * sizeof(Value));
         prev_frame->top -= argc;
@@ -202,7 +228,7 @@ void VM::call(int argc) {
         StackFrame* prev_frame = cur_frame_ - 1;
         std::memcpy(cur_frame_->base, prev_frame->top - argc, argc * sizeof(Value));
         prev_frame->top -= argc;
-        func_val.native_func_value(this, argc);
+        func_val.native_func_v(this, argc);
         Value ret_val = pop();
         pop_frame();
         push(ret_val);
@@ -219,8 +245,8 @@ void VM::call_method(const std::string& method_name, int argc) {
 
 void VM::call_method(String* method_name, int argc) {
     Value obj_val = pop();
-    if(obj_val.type == Value::Type::Object && obj_val.ptr_value->type_ == Object::Type::Instance) {
-        Instance* inst = static_cast<Instance*>(obj_val.ptr_value);
+    if(obj_val.type == Value::Type::Instance) {
+        Instance* inst = obj_val.instance_v;
         Class* cls = inst->cls_;
         while(cls) {
             auto method_val_opt = cls->methods_->get(method_name);
@@ -232,18 +258,18 @@ void VM::call_method(String* method_name, int argc) {
                     StackFrame* prev_frame = cur_frame_ - 1;
                     std::memcpy(cur_frame_->base + 1, prev_frame->top - argc, argc * sizeof(Value));
                     prev_frame->top -= argc;
-                    method_val.native_func_value(this, argc + 1);
+                    method_val.native_func_v(this, argc + 1);
                     Value ret_val = pop();
                     pop_frame();
                     push(ret_val);
                 } else if(method_val.type == Value::Type::Function) {
-                    if (argc != method_val.func_value->arity - 1) {
-                        report_error(std::format("Method expects {} arguments, but {} were provided", method_val.func_value->arity - 1, argc), Error::Type::RuntimeError);
+                    if (argc != method_val.func_v->arity - 1) {
+                        report_error(std::format("Method expects {} arguments, but {} were provided", method_val.func_v->arity - 1, argc), Error::Type::RuntimeError);
                         cur_frame_->top -= argc;
                         push(Value::kError);
                         return;
                     }
-                    push_frame(method_val.func_value);
+                    push_frame(method_val.func_v);
                     cur_frame_->base[0] = obj_val;
                     StackFrame* prev_frame = cur_frame_ - 1;
                     std::memcpy(cur_frame_->base + 1, prev_frame->top - argc, argc * sizeof(Value));
@@ -260,8 +286,8 @@ void VM::call_method(String* method_name, int argc) {
         }
         report_error(std::format("CallMethod: method \"{}\" not found in class \"{}\" or its ancestors", method_name->data_, inst->cls_->name_->data_), Error::Type::RuntimeError);
         push(Value::kError);
-    } else if(obj_val.type == Value::Type::Object && obj_val.ptr_value->type_ == Object::Type::UserData) {
-        UserData* ud = static_cast<UserData*>(obj_val.ptr_value);
+    } else if(obj_val.type == Value::Type::UserData) {
+        UserData* ud = obj_val.user_data_v;
         push_native_frame(argc + 1);
         cur_frame_->base[0] = obj_val;
         StackFrame* prev_frame = cur_frame_ - 1;
@@ -279,9 +305,9 @@ void VM::call_method(String* method_name, int argc) {
 
 void VM::new_instance(int argc) {
     Value class_val = pop();
-    if (class_val.type == Value::Type::Object && class_val.ptr_value->type_ == Object::Type::Class) {
+    if (class_val.type == Value::Type::Class) {
         gc_->lock();
-        Class* cls = static_cast<Class*>(class_val.ptr_value);
+        Class* cls = class_val.class_v;
         Instance* instance = gc_->allocate<Instance>(gc_.get(), cls);
         // call constructor if exists
         auto ctor_val_opt = cls->methods_->get(ZETA_STRING("_init"));
@@ -299,7 +325,7 @@ void VM::new_instance(int argc) {
         }
     } else if (class_val.type == Value::Type::NativeClass) {
         Value* args = argc > 0 ? peek(-argc) : nullptr;
-        UserData* ud = gc_->adopt(class_val.native_class_value, args, argc);
+        UserData* ud = gc_->adopt(class_val.native_class_v, args, argc);
         pop(argc);
         push(ud ? Value(ud) : Value::kError);
     } else {
@@ -344,8 +370,8 @@ void VM::borrow_user_data(void* data) {
         push(Value::kError);
         return;
     }
-    assert(type.native_class_value != nullptr);
-    UserData* ud = gc_->allocate<UserData>(data, type.native_class_value);
+    assert(type.native_class_v != nullptr);
+    UserData* ud = gc_->allocate<UserData>(data, type.native_class_v);
     push(Value(ud));
 }
 
@@ -364,6 +390,29 @@ void VM::pop_temp_root(Value* root) {
     } else {
         report_error("popTempRoot() called on a non-temp-root", Error::Type::RuntimeError);
     }
+}
+
+String* VM::type_name(Value val) {
+    switch(val.type) {
+        case Value::Type::Null: return ZETA_STRING("Null");
+        case Value::Type::Int: return ZETA_STRING("Int");
+        case Value::Type::Float: return ZETA_STRING("Float");
+        case Value::Type::Bool: return ZETA_STRING("Bool");
+        case Value::Type::String: 
+        case Value::Type::StrObj: return ZETA_STRING("String");
+        case Value::Type::Function: 
+        case Value::Type::NativeFunc: return ZETA_STRING("Function");
+        case Value::Type::NativeClass: 
+        case Value::Type::Class: return ZETA_STRING("Class");
+        case Value::Type::Error: return ZETA_STRING("Error");
+        case Value::Type::Array: return ZETA_STRING("Array");
+        case Value::Type::Map: return ZETA_STRING("Map");
+        case Value::Type::Instance: 
+        case Value::Type::Iterator: 
+        case Value::Type::UserData: return ZETA_STRING("Instance");
+    }
+    assert(false);
+    return nullptr; 
 }
 
 bool VM::import_module(const Module* module) {
@@ -541,8 +590,8 @@ bool VM::import_module_impl(const Module* module) {
     for(const auto& patch : base_class_patches) {
         ModuleInfo::Sym sym = module_info.symbol_map[patch.class_name];
         Value& class_val = global_[sym.index];
-        assert(class_val.type == Value::Type::Object && class_val.ptr_value->type_ == Object::Type::Class);
-        Class* cls = static_cast<Class*>(class_val.ptr_value);
+        assert(class_val.type == Value::Type::Class);
+        Class* cls = class_val.class_v;
         uint32_t base_idx;
         if(patch.base_class_names.first.empty()) {
             auto it = module_info.symbol_map.find(patch.base_class_names.second);
@@ -583,8 +632,8 @@ bool VM::import_module_impl(const Module* module) {
             base_idx = sym_it->second.index;
         }
         Value& base_val = global_[base_idx];
-        assert(base_val.type == Value::Type::Object && base_val.ptr_value->type_ == Object::Type::Class);
-        gc_->write_barrier(cls, (Object**)(&cls->base_), base_val.ptr_value);
+        assert(base_val.type == Value::Type::Class);
+        gc_->write_barrier(cls, (Object**)(&cls->base_), base_val.class_v);
     }
     // bind each method routine to the class it is defined in, so that SuperCall
     // can resolve from the lexically containing class instead of the instance's class
@@ -592,11 +641,11 @@ bool VM::import_module_impl(const Module* module) {
         auto it = module_info.symbol_map.find(sym_name);
         if(it == module_info.symbol_map.end()) continue;
         Value& class_val = global_[it->second.index];
-        if(class_val.type != Value::Type::Object || class_val.ptr_value->type_ != Object::Type::Class) continue;
-        Class* cls = static_cast<Class*>(class_val.ptr_value);
+        if(class_val.type != Value::Type::Class) continue;
+        Class* cls = class_val.class_v;
         cls->methods_->for_each([cls](const String*, Value value) {
             if(value.type == Value::Type::Function) {
-                value.func_value->owner_class = cls;
+                value.func_v->owner_class = cls;
             }
         });
     }
@@ -680,13 +729,13 @@ void VM::execute() {
 #define POP() (*--cur_frame_->top)
 #define CALL_(func_val, argc) \
     if (func_val.type == Value::Type::Function) { \
-        if (argc != func_val.func_value->arity) { \
-            report_error(std::format("Function expects {} arguments, but {} were provided", func_val.func_value->arity, argc), Error::Type::RuntimeError); \
+        if (argc != func_val.func_v->arity) { \
+            report_error(std::format("Function expects {} arguments, but {} were provided", func_val.func_v->arity, argc), Error::Type::RuntimeError); \
             cur_frame_->top -= argc; \
             push(Value::kError); \
             return; \
         } \
-        push_frame(func_val.func_value); \
+        push_frame(func_val.func_v); \
         StackFrame* prev_frame = cur_frame_ - 1; \
         std::memcpy(cur_frame_->base, prev_frame->top - argc, argc * sizeof(Value)); \
         prev_frame->top -= argc; \
@@ -695,7 +744,7 @@ void VM::execute() {
         StackFrame* prev_frame = cur_frame_ - 1; \
         std::memcpy(cur_frame_->base, prev_frame->top - argc, argc * sizeof(Value)); \
         prev_frame->top -= argc; \
-        func_val.native_func_value(this, argc); \
+        func_val.native_func_v(this, argc); \
         Value ret_val = POP(); \
         pop_frame(); \
         PUSH(ret_val); \
@@ -711,12 +760,12 @@ void VM::execute() {
 #define CALL_METHOD_IMPL_(func_val, obj_val, argc, TAIL) \
     do { \
         if (func_val.type == Value::Type::Function) { \
-            if (argc != func_val.func_value->arity - 1) { \
-                report_error(std::format("Method expects {} arguments, but {} were provided", func_val.func_value->arity - 1, argc), Error::Type::RuntimeError); \
+            if (argc != func_val.func_v->arity - 1) { \
+                report_error(std::format("Method expects {} arguments, but {} were provided", func_val.func_v->arity - 1, argc), Error::Type::RuntimeError); \
                 push(Value::kError); \
                 return; \
             } \
-            push_frame(func_val.func_value); \
+            push_frame(func_val.func_v); \
             cur_frame_->base[0] = obj_val; \
             StackFrame* prev_frame = cur_frame_ - 1; \
             std::memcpy(cur_frame_->base + 1, prev_frame->top - argc, argc * sizeof(Value)); \
@@ -728,7 +777,7 @@ void VM::execute() {
             StackFrame* prev_frame = cur_frame_ - 1; \
             std::memcpy(cur_frame_->base + 1, prev_frame->top - argc, argc * sizeof(Value)); \
             prev_frame->top -= argc; \
-            func_val.native_func_value(this, argc + 1); \
+            func_val.native_func_v(this, argc + 1); \
             Value ret_val = POP(); \
             pop_frame(); \
             PUSH(ret_val); \
@@ -742,7 +791,7 @@ void VM::execute() {
 #define CALL_METHOD_EXE(func_val, obj_val, argc) CALL_METHOD_IMPL_(func_val, obj_val, argc, execute())
 #define CALL_USERDATA_METHOD(ud_val, method_name, argc) \
     do { \
-        UserData* ud = static_cast<UserData*>((ud_val).ptr_value); \
+        UserData* ud = (ud_val).user_data_v; \
         push_native_frame((argc) + 1); \
         cur_frame_->base[0] = (ud_val); \
         StackFrame* prev_frame = cur_frame_ - 1; \
@@ -801,18 +850,18 @@ void VM::execute() {
                 Value a = POP();
                 if(a.type == Value::Type::Int) {
                     if(b.type == Value::Type::Int) {
-                        PUSH(Value(a.int_value + b.int_value));
+                        PUSH(Value(a.int_v + b.int_v));
                         break;
                     } else if(b.type == Value::Type::Float) {
-                        PUSH(Value(static_cast<double>(a.int_value) + b.float_value));
+                        PUSH(Value(static_cast<double>(a.int_v) + b.float_v));
                         break;
                     }
                 } else if(a.type == Value::Type::Float) {
                     if(b.type == Value::Type::Int) {
-                        PUSH(Value(a.float_value + static_cast<double>(b.int_value)));
+                        PUSH(Value(a.float_v + static_cast<double>(b.int_v)));
                         break;
                     } else if(b.type == Value::Type::Float) {
-                        PUSH(Value(a.float_value + b.float_value));
+                        PUSH(Value(a.float_v + b.float_v));
                         break;
                     }
                 } else if(a.is_string() && b.is_string()) {
@@ -829,13 +878,13 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    PUSH(Value(a.int_value - b.int_value));
+                    PUSH(Value(a.int_v - b.int_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Float) {
-                    PUSH(Value(a.float_value - b.float_value));
+                    PUSH(Value(a.float_v - b.float_v));
                 } else if(a.type == Value::Type::Int && b.type == Value::Type::Float) {
-                    PUSH(Value(static_cast<double>(a.int_value) - b.float_value));
+                    PUSH(Value(static_cast<double>(a.int_v) - b.float_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Int) {
-                    PUSH(Value(a.float_value - static_cast<double>(b.int_value)));
+                    PUSH(Value(a.float_v - static_cast<double>(b.int_v)));
                 } else {
                     report_error("Unsupported operand types for Sub", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -847,13 +896,13 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    PUSH(Value(a.int_value * b.int_value));
+                    PUSH(Value(a.int_v * b.int_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Float) {
-                    PUSH(Value(a.float_value * b.float_value));
+                    PUSH(Value(a.float_v * b.float_v));
                 } else if(a.type == Value::Type::Int && b.type == Value::Type::Float) {
-                    PUSH(Value(static_cast<double>(a.int_value) * b.float_value));
+                    PUSH(Value(static_cast<double>(a.int_v) * b.float_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Int) {
-                    PUSH(Value(a.float_value * static_cast<double>(b.int_value)));
+                    PUSH(Value(a.float_v * static_cast<double>(b.int_v)));
                 } else {
                     report_error("Unsupported operand types for Mul", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -865,18 +914,18 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    if(b.int_value == 0) {
+                    if(b.int_v == 0) {
                         report_error("Division by zero", Error::Type::RuntimeError);
                         push(Value::kError);
                         return;
                     }
-                    PUSH(Value(a.int_value / b.int_value));
+                    PUSH(Value(a.int_v / b.int_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Float) {
-                    PUSH(Value(a.float_value / b.float_value));
+                    PUSH(Value(a.float_v / b.float_v));
                 } else if(a.type == Value::Type::Int && b.type == Value::Type::Float) {
-                    PUSH(Value(static_cast<double>(a.int_value) / b.float_value));
+                    PUSH(Value(static_cast<double>(a.int_v) / b.float_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Int) {
-                    PUSH(Value(a.float_value / static_cast<double>(b.int_value)));
+                    PUSH(Value(a.float_v / static_cast<double>(b.int_v)));
                 } else {
                     report_error("Unsupported operand types for Div", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -888,12 +937,12 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    if(b.int_value == 0) {
+                    if(b.int_v == 0) {
                         report_error("Modulo by zero", Error::Type::RuntimeError);
                         push(Value::kError);
                         return;
                     }
-                    PUSH(Value(a.int_value % b.int_value));
+                    PUSH(Value(a.int_v % b.int_v));
                 } else {
                     report_error("Unsupported operand types for Mod", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -904,9 +953,9 @@ void VM::execute() {
             case Opcode::Neg: {
                 Value a = POP();
                 if(a.type == Value::Type::Int) {
-                    PUSH(Value(-a.int_value));
+                    PUSH(Value(-a.int_v));
                 } else if(a.type == Value::Type::Float) {
-                    PUSH(Value(-a.float_value));
+                    PUSH(Value(-a.float_v));
                 } else {
                     report_error("Unsupported operand type for Neg", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -918,7 +967,7 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    PUSH(Value(a.int_value & b.int_value));
+                    PUSH(Value(a.int_v & b.int_v));
                 } else {
                     report_error("Unsupported operand types for BitAnd", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -930,7 +979,7 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    PUSH(Value(a.int_value | b.int_value));
+                    PUSH(Value(a.int_v | b.int_v));
                 } else {
                     report_error("Unsupported operand types for BitOr", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -942,7 +991,7 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    PUSH(Value(a.int_value ^ b.int_value));
+                    PUSH(Value(a.int_v ^ b.int_v));
                 } else {
                     report_error("Unsupported operand types for BitXor", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -953,7 +1002,7 @@ void VM::execute() {
             case Opcode::BitNot: {
                 Value a = POP();
                 if(a.type == Value::Type::Int) {
-                    PUSH(Value(~a.int_value));
+                    PUSH(Value(~a.int_v));
                 } else {
                     report_error("Unsupported operand type for BitNot", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -965,7 +1014,7 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    PUSH(Value(a.int_value << b.int_value));
+                    PUSH(Value(a.int_v << b.int_v));
                 } else {
                     report_error("Unsupported operand types for Shl", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -977,7 +1026,7 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    PUSH(Value(a.int_value >> b.int_value));
+                    PUSH(Value(a.int_v >> b.int_v));
                 } else {
                     report_error("Unsupported operand types for Shr", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -1004,9 +1053,9 @@ void VM::execute() {
                     }
                     case Value::Type::Int: {
                         if(b.type == Value::Type::Int) {
-                            PUSH(Value(a.int_value == b.int_value));
+                            PUSH(Value(a.int_v == b.int_v));
                         } else if(b.type == Value::Type::Float) {
-                            PUSH(Value(static_cast<double>(a.int_value) == b.float_value));
+                            PUSH(Value(static_cast<double>(a.int_v) == b.float_v));
                         } else {
                             PUSH(Value(false));
                         }
@@ -1014,68 +1063,56 @@ void VM::execute() {
                     }
                     case Value::Type::Float: {
                         if(b.type == Value::Type::Float) {
-                            PUSH(Value(a.float_value == b.float_value));
+                            PUSH(Value(a.float_v == b.float_v));
                         } else if(b.type == Value::Type::Int) {
-                            PUSH(Value(a.float_value == static_cast<double>(b.int_value)));
+                            PUSH(Value(a.float_v == static_cast<double>(b.int_v)));
                         } else {
                             PUSH(Value(false));
                         }
                         break;
                     }
                     case Value::Type::Bool: {
-                        PUSH(Value(b.type == Value::Type::Bool && a.bool_value == b.bool_value));
+                        PUSH(Value(b.type == Value::Type::Bool && a.bool_v == b.bool_v));
                         break;
                     }
-                    case Value::Type::String: {
-                        if(b.type == Value::Type::String) {
-                            PUSH(Value(a.ptr_value == b.ptr_value));
-                        } else if(b.type == Value::Type::Object && b.ptr_value->type_ == Object::Type::StrObj) {
-                            PUSH(Value(a.str_value->length_ == static_cast<StrObj*>(b.ptr_value)->length_ && std::memcmp(a.str_value->data_, static_cast<StrObj*>(b.ptr_value)->data_->data(), a.str_value->length_) == 0));
-                        } else {
+                    case Value::Type::String:
+                    case Value::Type::StrObj: {
+                        if(!b.is_string()) {
                             PUSH(Value(false));
+                        } else {
+                            PUSH(Value(*a.as<std::string_view>() == *b.as<std::string_view>()));
                         }
                         break;
                     }
-                    case Value::Type::Object: {
-                        Object* a_obj = a.ptr_value;
-                        if(a_obj->type_ == Object::Type::Instance) {
-                            Instance* a_inst = static_cast<Instance*>(a_obj);
-                            auto equals_method_opt = a_inst->cls_->methods_->get(ZETA_STRING("_equals"));
-                            if(!equals_method_opt.has_value()) {
-                                PUSH(Value(false));
-                            } else {
-                                Value equals_method_val = *equals_method_opt;
-                                PUSH(b);
-                                CALL_METHOD_EXE(equals_method_val, a, 1);
-                                Value ret = POP();
-                                if (ret.type != Value::Type::Bool) {
-                                    report_error(std::format("Eq: _equals method of class \"{}\" should return a boolean value", a_inst->cls_->name_->data_), Error::Type::RuntimeError);
-                                    push(Value::kError);
-                                    return;
-                                }
-                                PUSH(ret);
-                            }
-                        } else if(a_obj->type_ == Object::Type::UserData) {
+                    case Value::Type::Instance: {
+                        Instance* a_inst = a.instance_v;
+                        auto equals_method_opt = a_inst->cls_->methods_->get(ZETA_STRING("_equals"));
+                        if(!equals_method_opt.has_value()) {
+                            PUSH(Value(false));
+                        } else {
+                            Value equals_method_val = *equals_method_opt;
                             PUSH(b);
-                            CALL_USERDATA_METHOD(a, ZETA_STRING("_equals"), 1);
+                            CALL_METHOD_EXE(equals_method_val, a, 1);
                             Value ret = POP();
-                            if(ret.type == Value::Type::Bool) {
-                                PUSH(ret);
-                            } else {
-                                report_error("Eq: UserData _equals must return a boolean value", Error::Type::RuntimeError);
+                            if (ret.type != Value::Type::Bool) {
+                                report_error(std::format("Eq: _equals method of class \"{}\" should return a boolean value", a_inst->cls_->name_->data_), Error::Type::RuntimeError);
                                 push(Value::kError);
                                 return;
                             }
-                        } else if (a_obj->type_ == Object::Type::StrObj) {
-                            if(b.type == Value::Type::String) {
-                                PUSH(Value(static_cast<StrObj*>(a_obj)->length_ == b.str_value->length_ && std::memcmp(static_cast<StrObj*>(a_obj)->data_->data(), b.str_value->data_, b.str_value->length_) == 0));
-                            } else if(b.type == Value::Type::Object && b.ptr_value->type_ == Object::Type::StrObj) {
-                                PUSH(Value(static_cast<StrObj*>(a_obj)->length_ == static_cast<StrObj*>(b.ptr_value)->length_ && std::memcmp(static_cast<StrObj*>(a_obj)->data_->data(), static_cast<StrObj*>(b.ptr_value)->data_->data(), static_cast<StrObj*>(a_obj)->length_) == 0));
-                            } else {
-                                PUSH(Value(false));
-                            }
+                            PUSH(ret);
+                        }
+                        break;
+                    }
+                    case Value::Type::UserData: {
+                        PUSH(b);
+                        CALL_USERDATA_METHOD(a, ZETA_STRING("_equals"), 1);
+                        Value ret = POP();
+                        if(ret.type == Value::Type::Bool) {
+                            PUSH(ret);
                         } else {
-                            PUSH(Value(b.type == Value::Type::Object && a.ptr_value == b.ptr_value));
+                            report_error("Eq: UserData _equals must return a boolean value", Error::Type::RuntimeError);
+                            push(Value::kError);
+                            return;
                         }
                         break;
                     }
@@ -1087,7 +1124,10 @@ void VM::execute() {
                         PUSH(Value(b.type == Value::Type::Error));
                         break;
                     }
-                    default: assert(false);
+                    default: {
+                        PUSH(Value(false));
+                        break;
+                    }
                 }
                 break;
             }
@@ -1105,9 +1145,9 @@ void VM::execute() {
                     }
                     case Value::Type::Int: {
                         if(b.type == Value::Type::Int) {
-                            PUSH(Value(a.int_value != b.int_value));
+                            PUSH(Value(a.int_v != b.int_v));
                         } else if(b.type == Value::Type::Float) {
-                            PUSH(Value(static_cast<double>(a.int_value) != b.float_value));
+                            PUSH(Value(static_cast<double>(a.int_v) != b.float_v));
                         } else {
                             PUSH(Value(true));
                         }
@@ -1115,68 +1155,56 @@ void VM::execute() {
                     }
                     case Value::Type::Float: {
                         if(b.type == Value::Type::Float) {
-                            PUSH(Value(a.float_value != b.float_value));
+                            PUSH(Value(a.float_v != b.float_v));
                         } else if(b.type == Value::Type::Int) {
-                            PUSH(Value(a.float_value != static_cast<double>(b.int_value)));
+                            PUSH(Value(a.float_v != static_cast<double>(b.int_v)));
                         } else {
                             PUSH(Value(true));
                         }
                         break;
                     }
                     case Value::Type::Bool: {
-                        PUSH(Value(!(b.type == Value::Type::Bool && a.bool_value == b.bool_value)));
+                        PUSH(Value(!(b.type == Value::Type::Bool && a.bool_v == b.bool_v)));
                         break;
                     }
-                    case Value::Type::String: {
-                        if(b.type == Value::Type::String) {
-                            PUSH(Value(!(a.ptr_value == b.ptr_value)));
-                        } else if(b.type == Value::Type::Object && b.ptr_value->type_ == Object::Type::StrObj) {
-                            PUSH(Value(!(a.str_value->length_ == static_cast<StrObj*>(b.ptr_value)->length_ && std::memcmp(a.str_value->data_, static_cast<StrObj*>(b.ptr_value)->data_->data(), a.str_value->length_) == 0)));
-                        } else {
+                    case Value::Type::String:
+                    case Value::Type::StrObj: {
+                        if(!b.is_string()) {
                             PUSH(Value(true));
+                        } else {
+                            PUSH(Value(!(*a.as<std::string_view>() == *b.as<std::string_view>())));
                         }
                         break;
                     }
-                    case Value::Type::Object: {
-                        Object* a_obj = a.ptr_value;
-                        if(a_obj->type_ == Object::Type::Instance) {
-                            Instance* a_inst = static_cast<Instance*>(a_obj);
-                            auto equals_method_opt = a_inst->cls_->methods_->get(ZETA_STRING("_equals"));
-                            if(!equals_method_opt.has_value()) {
-                                PUSH(Value(true));
-                            } else {
-                                Value equals_method_val = *equals_method_opt;
-                                PUSH(b);
-                                CALL_METHOD_EXE(equals_method_val, a, 1);
-                                Value ret = POP();
-                                if (ret.type != Value::Type::Bool) {
-                                    report_error(std::format("Eq: _equals method of class \"{}\" should return a boolean value", a_inst->cls_->name_->data_), Error::Type::RuntimeError);
-                                    push(Value::kError);
-                                    return;
-                                }
-                                PUSH(Value(!ret.bool_value));
-                            }
-                        } else if(a_obj->type_ == Object::Type::UserData) {
+                    case Value::Type::Instance: {
+                        Instance* a_inst = a.instance_v;
+                        auto equals_method_opt = a_inst->cls_->methods_->get(ZETA_STRING("_equals"));
+                        if(!equals_method_opt.has_value()) {
+                            PUSH(Value(true));
+                        } else {
+                            Value equals_method_val = *equals_method_opt;
                             PUSH(b);
-                            CALL_USERDATA_METHOD(a, ZETA_STRING("_equals"), 1);
+                            CALL_METHOD_EXE(equals_method_val, a, 1);
                             Value ret = POP();
-                            if(ret.type == Value::Type::Bool) {
-                                PUSH(Value(!ret.bool_value));
-                            } else {
-                                report_error("Neq: UserData _equals must return a boolean value", Error::Type::RuntimeError);
+                            if (ret.type != Value::Type::Bool) {
+                                report_error(std::format("Neq: _equals method of class \"{}\" should return a boolean value", a_inst->cls_->name_->data_), Error::Type::RuntimeError);
                                 push(Value::kError);
                                 return;
                             }
-                        } else if (a_obj->type_ == Object::Type::StrObj) {
-                            if(b.type == Value::Type::String) {
-                                PUSH(Value(!(static_cast<StrObj*>(a_obj)->length_ == b.str_value->length_ && std::memcmp(static_cast<StrObj*>(a_obj)->data_->data(), b.str_value->data_, b.str_value->length_) == 0)));
-                            } else if(b.type == Value::Type::Object && b.ptr_value->type_ == Object::Type::StrObj) {
-                                PUSH(Value(!(static_cast<StrObj*>(a_obj)->length_ == static_cast<StrObj*>(b.ptr_value)->length_ && std::memcmp(static_cast<StrObj*>(a_obj)->data_->data(), static_cast<StrObj*>(b.ptr_value)->data_->data(), static_cast<StrObj*>(a_obj)->length_) == 0)));
-                            } else {
-                                PUSH(Value(true));
-                            }
+                            PUSH(Value(!ret.bool_v));
+                        }
+                        break;
+                    }
+                    case Value::Type::UserData: {
+                        PUSH(b);
+                        CALL_USERDATA_METHOD(a, ZETA_STRING("_equals"), 1);
+                        Value ret = POP();
+                        if(ret.type == Value::Type::Bool) {
+                            PUSH(Value(!ret.bool_v));
                         } else {
-                            PUSH(Value(!(b.type == Value::Type::Object && a.ptr_value == b.ptr_value)));
+                            report_error("Neq: UserData _equals must return a boolean value", Error::Type::RuntimeError);
+                            push(Value::kError);
+                            return;
                         }
                         break;
                     }
@@ -1188,7 +1216,10 @@ void VM::execute() {
                         PUSH(Value(b.type != Value::Type::Error));
                         break;
                     }
-                    default: assert(false);
+                    default: {
+                        PUSH(Value(true));
+                        break;
+                    }
                 }
                 break;
             }
@@ -1196,13 +1227,13 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    PUSH(Value(a.int_value < b.int_value));
+                    PUSH(Value(a.int_v < b.int_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Float) {
-                    PUSH(Value(a.float_value < b.float_value));
+                    PUSH(Value(a.float_v < b.float_v));
                 } else if(a.type == Value::Type::Int && b.type == Value::Type::Float) {
-                    PUSH(Value(static_cast<double>(a.int_value) < b.float_value));
+                    PUSH(Value(static_cast<double>(a.int_v) < b.float_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Int) {
-                    PUSH(Value(a.float_value < static_cast<double>(b.int_value)));
+                    PUSH(Value(a.float_v < static_cast<double>(b.int_v)));
                 } else {
                     report_error("Unsupported operand types for Lt", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -1214,13 +1245,13 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    PUSH(Value(a.int_value > b.int_value));
+                    PUSH(Value(a.int_v > b.int_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Float) {
-                    PUSH(Value(a.float_value > b.float_value));
+                    PUSH(Value(a.float_v > b.float_v));
                 } else if(a.type == Value::Type::Int && b.type == Value::Type::Float) {
-                    PUSH(Value(static_cast<double>(a.int_value) > b.float_value));
+                    PUSH(Value(static_cast<double>(a.int_v) > b.float_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Int) {
-                    PUSH(Value(a.float_value > static_cast<double>(b.int_value)));
+                    PUSH(Value(a.float_v > static_cast<double>(b.int_v)));
                 } else {
                     report_error("Unsupported operand types for Gt", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -1232,13 +1263,13 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    PUSH(Value(a.int_value <= b.int_value));
+                    PUSH(Value(a.int_v <= b.int_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Float) {
-                    PUSH(Value(a.float_value <= b.float_value));
+                    PUSH(Value(a.float_v <= b.float_v));
                 } else if(a.type == Value::Type::Int && b.type == Value::Type::Float) {
-                    PUSH(Value(static_cast<double>(a.int_value) <= b.float_value));
+                    PUSH(Value(static_cast<double>(a.int_v) <= b.float_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Int) {
-                    PUSH(Value(a.float_value <= static_cast<double>(b.int_value)));
+                    PUSH(Value(a.float_v <= static_cast<double>(b.int_v)));
                 } else {
                     report_error("Unsupported operand types for Le", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -1250,13 +1281,13 @@ void VM::execute() {
                 Value b = POP();
                 Value a = POP();
                 if(a.type == Value::Type::Int && b.type == Value::Type::Int) {
-                    PUSH(Value(a.int_value >= b.int_value));
+                    PUSH(Value(a.int_v >= b.int_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Float) {
-                    PUSH(Value(a.float_value >= b.float_value));
+                    PUSH(Value(a.float_v >= b.float_v));
                 } else if(a.type == Value::Type::Int && b.type == Value::Type::Float) {
-                    PUSH(Value(static_cast<double>(a.int_value) >= b.float_value));
+                    PUSH(Value(static_cast<double>(a.int_v) >= b.float_v));
                 } else if(a.type == Value::Type::Float && b.type == Value::Type::Int) {
-                    PUSH(Value(a.float_value >= static_cast<double>(b.int_value)));
+                    PUSH(Value(a.float_v >= static_cast<double>(b.int_v)));
                 } else {
                     report_error("Unsupported operand types for Ge", Error::Type::RuntimeError);
                     push(Value::kError);
@@ -1309,15 +1340,15 @@ void VM::execute() {
                 READ_BYTE(arg_count);
                 Value callee = POP();
                 CALL_(callee, arg_count) 
-                else if (callee.type == Value::Type::Object && callee.ptr_value->type_ == Object::Type::Class) {
+                else if (callee.type == Value::Type::Class) {
                     gc_->lock();
-                    Class* cls = static_cast<Class*>(callee.ptr_value);
+                    Class* cls = callee.class_v;
                     Instance* instance = gc_->allocate<Instance>(gc_.get(), cls);
                     auto constructor = cls->methods_->get(ZETA_STRING("_init"));
                     if(constructor.has_value()) {
                         Value constructor_val = *constructor;
                         if (constructor_val.type == Value::Type::Function) {
-                            Routine* routine = constructor_val.func_value;
+                            Routine* routine = constructor_val.func_v;
                             if(arg_count != routine->arity - 1) {
                                 report_error(std::format("Constructor expects {} arguments, but {} were provided", routine->arity - 1, arg_count), Error::Type::RuntimeError);
                                 push(Value::kError);
@@ -1336,7 +1367,7 @@ void VM::execute() {
                             std::memcpy(cur_frame_->base + 1, prev_frame->top - arg_count, arg_count * sizeof(Value));
                             prev_frame->top -= arg_count;
                             gc_->unlock();
-                            constructor_val.native_func_value(this, arg_count + 1);
+                            constructor_val.native_func_v(this, arg_count + 1);
                             Value ret_val = POP();
                             pop_frame();
                             PUSH(ret_val);
@@ -1352,7 +1383,7 @@ void VM::execute() {
                         gc_->unlock();
                     }
                 } else if (callee.type == Value::Type::NativeClass) {
-                    NativeClass* native_cls = callee.native_class_value;
+                    NativeClass* native_cls = callee.native_class_v;
                     UserData* ud = gc_->adopt(native_cls, cur_frame_->top - arg_count, arg_count);
                     cur_frame_->top -= arg_count;
                     if(!ud) {
@@ -1370,19 +1401,14 @@ void VM::execute() {
             }
             case Opcode::GetField: {
                 Value obj_val = POP();
-                if(obj_val.type != Value::Type::Object) {
-                    report_error("GetField: object must be a class instance or userdata", Error::Type::RuntimeError);
-                    push(Value::kError);
-                    return;
-                }
                 uint32_t name_index;
                 READ_UINT32(name_index);
                 assert(name_index < cur_frame_->routine->constants.size());
                 Value name_val = cur_frame_->routine->constants[name_index];
                 assert(name_val.type == Value::Type::String);
-                String* field_name = name_val.str_value;
-                if(obj_val.ptr_value->type_ == Object::Type::Instance) {
-                    Instance* instance = static_cast<Instance*>(obj_val.ptr_value);
+                String* field_name = name_val.string_v;
+                if(obj_val.type == Value::Type::Instance) {
+                    Instance* instance = obj_val.instance_v;
                     auto field_val_opt = instance->fields_->get(field_name);
                     if(!field_val_opt.has_value()) {
                         report_error(std::format("GetField: field \"{}\" not found in instance of class \"{}\"", field_name->data_, instance->cls_->name_->data_), Error::Type::RuntimeError);
@@ -1390,8 +1416,8 @@ void VM::execute() {
                         return;
                     }
                     PUSH(field_val_opt.value());
-                } else if(obj_val.ptr_value->type_ == Object::Type::UserData) {
-                    UserData* ud = static_cast<UserData*>(obj_val.ptr_value);
+                } else if(obj_val.type == Value::Type::UserData) {
+                    UserData* ud = obj_val.user_data_v;
                     ud->get_field(field_name);
                 } else {
                     report_error("GetField: object must be a class instance or userdata", Error::Type::RuntimeError);
@@ -1403,22 +1429,17 @@ void VM::execute() {
             case Opcode::SetField: {
                 Value field_val = POP();
                 Value obj_val = POP();
-                if(obj_val.type != Value::Type::Object) {
-                    report_error("SetField: object must be a class instance or userdata", Error::Type::RuntimeError);
-                    push(Value::kError);
-                    return;
-                }
                 uint32_t name_index;
                 READ_UINT32(name_index);
                 assert(name_index < cur_frame_->routine->constants.size());
                 Value name_val = cur_frame_->routine->constants[name_index];
                 assert(name_val.type == Value::Type::String);
-                String* field_name = name_val.str_value;
-                if(obj_val.ptr_value->type_ == Object::Type::Instance) {
-                    Instance* instance = static_cast<Instance*>(obj_val.ptr_value);
+                String* field_name = name_val.string_v;
+                if(obj_val.type == Value::Type::Instance) {
+                    Instance* instance = obj_val.instance_v;
                     instance->fields_->set(field_name, field_val);
-                } else if(obj_val.ptr_value->type_ == Object::Type::UserData) {
-                    UserData* ud = static_cast<UserData*>(obj_val.ptr_value);
+                } else if(obj_val.type == Value::Type::UserData) {
+                    UserData* ud = obj_val.user_data_v;
                     ud->set_field(field_name, field_val);
                 } else {
                     report_error("SetField: object must be a class instance or userdata", Error::Type::RuntimeError);
@@ -1436,134 +1457,126 @@ void VM::execute() {
                 assert(name_index < cur_frame_->routine->constants.size());
                 Value name_val = cur_frame_->routine->constants[name_index];
                 assert(name_val.type == Value::Type::String);
-                String* method_name = name_val.str_value;
-                if(obj_val.type == Value::Type::String) {
-                    if(method_name == ZETA_STRING("len")){
-                        if(arg_count != 0) {
-                            report_error(std::format("Method \"len\" expects 0 arguments, but {} were provided", arg_count), Error::Type::RuntimeError);
+                String* method_name = name_val.string_v;
+                switch(obj_val.type) {
+                    case Value::Type::String:
+                        if(method_name == ZETA_STRING("len")){
+                            if(arg_count != 0) {
+                                report_error(std::format("Method \"len\" expects 0 arguments, but {} were provided", arg_count), Error::Type::RuntimeError);
+                                push(Value::kError);
+                                return;
+                            }
+                            PUSH(Value(static_cast<int64_t>(obj_val.string_v->length())));
+                            break;
+                        } else {
+                            report_error(std::format("CallMethod: string does not have method \"{}\"", method_name->data_), Error::Type::RuntimeError);
                             push(Value::kError);
                             return;
                         }
-                        PUSH(Value(static_cast<int64_t>(obj_val.str_value->length_)));
+                    case Value::Type::StrObj:
+                        if(method_name == ZETA_STRING("len")){
+                            if(arg_count != 0) {
+                                report_error(std::format("Method \"len\" expects 0 arguments, but {} were provided", arg_count), Error::Type::RuntimeError);
+                                push(Value::kError);
+                                return;
+                            }
+                            PUSH(Value(static_cast<int64_t>(obj_val.str_obj_v->length())));
+                            break;
+                        } else {
+                            report_error(std::format("CallMethod: string does not have method \"{}\"", method_name->data_), Error::Type::RuntimeError);
+                            push(Value::kError);
+                            return;
+                        }
+                    case Value::Type::Array: {
+                        if(method_name == ZETA_STRING("size")) {
+                            if(arg_count != 0) {
+                                report_error(std::format("Method \"size\" expects 0 arguments, but {} were provided", arg_count), Error::Type::RuntimeError);
+                                push(Value::kError);
+                                return;
+                            }
+                            PUSH(Value(static_cast<int64_t>(obj_val.array_v->size_)));
+                            break;
+                        } else if (method_name == ZETA_STRING("add")) {
+                            GCLockGuard lock(gc_.get());
+                            if(arg_count != 1) {
+                                report_error(std::format("Method \"add\" expects 1 argument, but {} were provided", arg_count), Error::Type::RuntimeError);
+                                push(Value::kError);
+                                return;
+                            }
+                            Value value_to_add = POP();
+                            obj_val.array_v->add(value_to_add);
+                            PUSH(Value::kNull);
+                            break;
+                        } else {
+                            report_error(std::format("CallMethod: array does not have method \"{}\"", method_name->data_), Error::Type::RuntimeError);
+                            push(Value::kError);
+                            return;
+                        }
+                    }
+                    case Value::Type::Map: {
+                        if(method_name == ZETA_STRING("size")) {
+                            if(arg_count != 0) {
+                                report_error(std::format("Method \"size\" expects 0 arguments, but {} were provided", arg_count), Error::Type::RuntimeError);
+                                push(Value::kError);
+                                return;
+                            }
+                            PUSH(Value(static_cast<int64_t>(obj_val.map_v->size_)));
+                            break;
+                        } else {
+                            report_error(std::format("CallMethod: map does not have method \"{}\"", method_name->data_), Error::Type::RuntimeError);
+                            push(Value::kError);
+                            return;
+                        }
+                    }
+                    case Value::Type::Instance: {
+                        Instance* instance = obj_val.instance_v;
+                        Class* cls = instance->cls_;
+                        std::optional<Value> method_val_opt;
+                        while(cls) {
+                            method_val_opt = cls->methods_->get(method_name);
+                            if(method_val_opt.has_value()) {
+                                break;
+                            }
+                            cls = cls->base_;
+                        }
+                        if(!method_val_opt.has_value()) {
+                            report_error(std::format("CallMethod: method \"{}\" not found in class \"{}\" or its superclasses", method_name->data_, instance->cls_->name_->data_), Error::Type::RuntimeError);
+                            push(Value::kError);
+                            return;
+                        }
+                        Value method_val = *method_val_opt;
+                        CALL_METHOD(method_val, obj_val, arg_count);
                         break;
-                    } else {
-                        report_error(std::format("CallMethod: string does not have method \"{}\"", method_name->data_), Error::Type::RuntimeError);
+                    }
+                    case Value::Type::Class: {
+                        Class* cls = obj_val.class_v;
+                        auto method_val_opt = cls->methods_->get(method_name);
+                        if(!method_val_opt.has_value()) {
+                            report_error(std::format("CallMethod: method \"{}\" not found in class \"{}\"", method_name->data_, cls->name_->data_), Error::Type::RuntimeError);
+                            push(Value::kError);
+                            return;
+                        }
+                        Value method_val = *method_val_opt;
+                        CALL_FUNC(method_val, arg_count);
+                        break;
+                    }
+                    case Value::Type::UserData: {
+                        UserData* ud = obj_val.user_data_v;
+                        push_native_frame(arg_count + 1);
+                        cur_frame_->base[0] = obj_val;
+                        StackFrame* prev_frame = cur_frame_ - 1;
+                        std::memcpy(cur_frame_->base + 1, prev_frame->top - arg_count, arg_count * sizeof(Value));
+                        prev_frame->top -= arg_count;
+                        ud->call_method(method_name, arg_count);
+                        Value ret_val = pop();
+                        pop_frame();
+                        push(ret_val);
+                        break;
+                    }
+                    default: {
+                        report_error("CallMethod: object must be an array, map, string, class instance or userdata", Error::Type::RuntimeError);
                         push(Value::kError);
                         return;
-                    }
-                } else if(obj_val.type == Value::Type::Object) {
-                    Object* obj = obj_val.ptr_value;
-                    switch(obj->type_) {
-                        case Object::Type::Array: {
-                            if(method_name == ZETA_STRING("size")) {
-                                if(arg_count != 0) {
-                                    report_error(std::format("Method \"size\" expects 0 arguments, but {} were provided", arg_count), Error::Type::RuntimeError);
-                                    push(Value::kError);
-                                    return;
-                                }
-                                Array* arr = static_cast<Array*>(obj);
-                                PUSH(Value(static_cast<int64_t>(arr->size_)));
-                                break;
-                            } else if (method_name == ZETA_STRING("add")) {
-                                GCLockGuard lock(gc_.get());
-                                if(arg_count != 1) {
-                                    report_error(std::format("Method \"add\" expects 1 argument, but {} were provided", arg_count), Error::Type::RuntimeError);
-                                    push(Value::kError);
-                                    return;
-                                }
-                                Array* arr = static_cast<Array*>(obj);
-                                Value value_to_add = POP();
-                                arr->add(value_to_add);
-                                PUSH(Value::kNull);
-                                break;
-                            } else {
-                                report_error(std::format("CallMethod: array does not have method \"{}\"", method_name->data_), Error::Type::RuntimeError);
-                                push(Value::kError);
-                                return;
-                            }
-                        }
-                        case Object::Type::Map: {
-                            if(method_name == ZETA_STRING("size")) {
-                                if(arg_count != 0) {
-                                    report_error(std::format("Method \"size\" expects 0 arguments, but {} were provided", arg_count), Error::Type::RuntimeError);
-                                    push(Value::kError);
-                                    return;
-                                }
-                                Map* map = static_cast<Map*>(obj);
-                                PUSH(Value(static_cast<int64_t>(map->size_)));
-                                break;
-                            } else {
-                                report_error(std::format("CallMethod: map does not have method \"{}\"", method_name->data_), Error::Type::RuntimeError);
-                                push(Value::kError);
-                                return;
-                            }
-                        }
-                        case Object::Type::StrObj: {
-                            if(method_name == ZETA_STRING("len")) {
-                                if(arg_count != 0) {
-                                    report_error(std::format("Method \"len\" expects 0 arguments, but {} were provided", arg_count), Error::Type::RuntimeError);
-                                    push(Value::kError);
-                                    return;
-                                }
-                                StrObj* str_obj = static_cast<StrObj*>(obj);
-                                PUSH(Value(static_cast<int64_t>(str_obj->length_)));
-                                break;
-                            } else {
-                                report_error(std::format("CallMethod: string object does not have method \"{}\"", method_name->data_), Error::Type::RuntimeError);
-                                push(Value::kError);
-                                return;
-                            }
-                        }
-                        case Object::Type::Instance: {
-                            Instance* instance = static_cast<Instance*>(obj_val.ptr_value);
-                            Class* cls = instance->cls_;
-                            std::optional<Value> method_val_opt;
-                            while(cls) {
-                                method_val_opt = cls->methods_->get(method_name);
-                                if(method_val_opt.has_value()) {
-                                    break;
-                                }
-                                cls = cls->base_;
-                            }
-                            if(!method_val_opt.has_value()) {
-                                report_error(std::format("CallMethod: method \"{}\" not found in class \"{}\" or its superclasses", method_name->data_, instance->cls_->name_->data_), Error::Type::RuntimeError);
-                                push(Value::kError);
-                                return;
-                            }
-                            Value method_val = *method_val_opt;
-                            CALL_METHOD(method_val, obj_val, arg_count);
-                            break;
-                        }
-                        case Object::Type::Class: {
-                            Class* cls = static_cast<Class*>(obj_val.ptr_value);
-                            auto method_val_opt = cls->methods_->get(method_name);
-                            if(!method_val_opt.has_value()) {
-                                report_error(std::format("CallMethod: method \"{}\" not found in class \"{}\"", method_name->data_, static_cast<Class*>(obj_val.ptr_value)->name_->data_), Error::Type::RuntimeError);
-                                push(Value::kError);
-                                return;
-                            }
-                            Value method_val = *method_val_opt;
-                            CALL_FUNC(method_val, arg_count);
-                            break;
-                        }
-                        case Object::Type::UserData: {
-                            UserData* ud = static_cast<UserData*>(obj);
-                            push_native_frame(arg_count + 1);
-                            cur_frame_->base[0] = obj_val;
-                            StackFrame* prev_frame = cur_frame_ - 1;
-                            std::memcpy(cur_frame_->base + 1, prev_frame->top - arg_count, arg_count * sizeof(Value));
-                            prev_frame->top -= arg_count;
-                            ud->call_method(method_name, arg_count);
-                            Value ret_val = pop();
-                            pop_frame();
-                            push(ret_val);
-                            break;
-                        }
-                        default: {
-                            report_error("CallMethod: object must be an array, map, string, class instance or userdata", Error::Type::RuntimeError);
-                            push(Value::kError);
-                            return;
-                        }
                     }
                 }
                 break;
@@ -1577,9 +1590,9 @@ void VM::execute() {
                 assert(name_index < cur_frame_->routine->constants.size());
                 Value name_val = cur_frame_->routine->constants[name_index];
                 assert(name_val.type == Value::Type::String);
-                String* method_name = name_val.str_value;
-                assert(obj_val.type == Value::Type::Object && obj_val.ptr_value->type_ == Object::Type::Instance);
-                Instance* instance = static_cast<Instance*>(obj_val.ptr_value);
+                String* method_name = name_val.string_v;
+                assert(obj_val.type == Value::Type::Instance);
+                Instance* instance = obj_val.instance_v;
                 Class* super_class;
                 if(cur_frame_->routine->owner_class) {
                     super_class = cur_frame_->routine->owner_class->base_;
@@ -1606,32 +1619,27 @@ void VM::execute() {
             case Opcode::IndexGet: {
                 Value index = POP();
                 Value obj_val = POP();
-                if(obj_val.type != Value::Type::Object) {
-                    report_error("IndexGet: object must be an array or map", Error::Type::RuntimeError);
-                    push(Value::kError);
-                    return;
-                }
-                if(obj_val.ptr_value->type_ == Object::Type::Array) {
-                    Array* arr = static_cast<Array*>(obj_val.ptr_value);
+                if(obj_val.type == Value::Type::Array) {
+                    Array* arr = obj_val.array_v;
                     if(index.type != Value::Type::Int) {
                         report_error("IndexGet: array index must be an integer", Error::Type::RuntimeError);
                         push(Value::kError);
                         return;
                     }
-                    int64_t idx = index.int_value;
+                    int64_t idx = index.int_v;
                     if(idx < 0 || idx >= arr->size_) {
                         report_error("IndexGet: array index out of bounds", Error::Type::RuntimeError);
                         push(Value::kError);
                         return;
                     }
                     PUSH(arr->get(idx));
-                } else if(obj_val.ptr_value->type_ == Object::Type::Map) {
-                    Map* map = static_cast<Map*>(obj_val.ptr_value);
+                } else if(obj_val.type == Value::Type::Map) {
+                    Map* map = obj_val.map_v;
                     String* key;
                     if(index.type == Value::Type::String) {
-                        key = index.str_value;
-                    } else if(index.type == Value::Type::Object && index.ptr_value->type_ == Object::Type::StrObj) {
-                        key = intern_string(static_cast<StrObj*>(index.ptr_value));
+                        key = index.string_v;
+                    } else if(index.type == Value::Type::StrObj) {
+                        key = intern_string(index.str_obj_v);
                     } else {
                         report_error("IndexGet: map key must be a string", Error::Type::RuntimeError);
                         push(Value::kError);
@@ -1656,32 +1664,27 @@ void VM::execute() {
                 Value value = POP();
                 Value index = POP();
                 Value obj_val = POP();
-                if(obj_val.type != Value::Type::Object) {
-                    report_error("IndexSet: object must be an array or map", Error::Type::RuntimeError);
-                    push(Value::kError);
-                    return;
-                }
-                if(obj_val.ptr_value->type_ == Object::Type::Array) {
-                    Array* arr = static_cast<Array*>(obj_val.ptr_value);
+                if(obj_val.type == Value::Type::Array) {
+                    Array* arr = obj_val.array_v;
                     if(index.type != Value::Type::Int) {
                         report_error("IndexSet: array index must be an integer", Error::Type::RuntimeError);
                         push(Value::kError);
                         return;
                     }
-                    int64_t idx = index.int_value;
+                    int64_t idx = index.int_v;
                     if(idx < 0 || idx >= arr->size_) {
                         report_error("IndexSet: array index out of bounds", Error::Type::RuntimeError);
                         push(Value::kError);
                         return;
                     }
                     arr->set(idx, value);
-                } else if(obj_val.ptr_value->type_ == Object::Type::Map) {
-                    Map* map = static_cast<Map*>(obj_val.ptr_value);
+                } else if(obj_val.type == Value::Type::Map) {
+                    Map* map = obj_val.map_v;
                     String* key;
                     if(index.type == Value::Type::String) {
-                        key = index.str_value;
-                    } else if(index.type == Value::Type::Object && index.ptr_value->type_ == Object::Type::StrObj) {
-                        key = intern_string(static_cast<StrObj*>(index.ptr_value));
+                        key = index.string_v;
+                    } else if(index.type == Value::Type::StrObj) {
+                        key = intern_string(index.str_obj_v);
                     } else {
                         report_error("IndexSet: map key must be a string", Error::Type::RuntimeError);
                         push(Value::kError);
@@ -1710,19 +1713,14 @@ void VM::execute() {
                 switch(static_cast<Builtin>(builtin_id)) {
                     case Builtin::GetIter: {
                         Value obj_val = POP();
-                        if(obj_val.type != Value::Type::Object) {
-                            report_error("GetIter: object must be an array, map or class instance", Error::Type::RuntimeError);
-                            push(Value::kError);
-                            return;
-                        }
-                        if(obj_val.ptr_value->type_ == Object::Type::Array) {
-                            Iterator* iter = gc_->allocate<Iterator>(gc_.get(), static_cast<Array*>(obj_val.ptr_value));
+                        if(obj_val.type == Value::Type::Array) {
+                            Iterator* iter = gc_->allocate<Iterator>(gc_.get(), obj_val.array_v);
                             PUSH(Value(iter));
-                        } else if(obj_val.ptr_value->type_ == Object::Type::Map) {
-                            Iterator* iter = gc_->allocate<Iterator>(gc_.get(), static_cast<Map*>(obj_val.ptr_value));
+                        } else if(obj_val.type == Value::Type::Map) {
+                            Iterator* iter = gc_->allocate<Iterator>(gc_.get(), obj_val.map_v);
                             PUSH(Value(iter));
-                        } else if (obj_val.ptr_value->type_ == Object::Type::Instance) {
-                            Instance* instance = static_cast<Instance*>(obj_val.ptr_value);
+                        } else if (obj_val.type == Value::Type::Instance) {
+                            Instance* instance = obj_val.instance_v;
                             auto iter_method_opt = instance->cls_->methods_->get(ZETA_STRING("_iter"));
                             if(!iter_method_opt.has_value()) {
                                 report_error(std::format("GetIter: class \"{}\" does not have an _iter method with 0 arguments", instance->cls_->name_->data_), Error::Type::RuntimeError);
@@ -1731,7 +1729,7 @@ void VM::execute() {
                             }
                             Value iter_method_val = *iter_method_opt;
                             CALL_METHOD(iter_method_val, obj_val, 0);
-                        } else if (obj_val.ptr_value->type_ == Object::Type::UserData) {
+                        } else if (obj_val.type == Value::Type::UserData) {
                             CALL_USERDATA_METHOD(obj_val, ZETA_STRING("_iter"), 0);
                         } else {
                             report_error("GetIter: object must be an array, map, class instance or userdata", Error::Type::RuntimeError);
@@ -1742,17 +1740,12 @@ void VM::execute() {
                     }
                     case Builtin::IterNext: {
                         Value iter_val = POP();
-                        if(iter_val.type != Value::Type::Object) {
-                            report_error("IterNext: object must be an iterator or class instance", Error::Type::RuntimeError);
-                            push(Value::kError);
-                            return;
-                        }
-                        if(iter_val.ptr_value->type_ == Object::Type::Iterator) {
-                            Iterator* iter = static_cast<Iterator*>(iter_val.ptr_value);
+                        if(iter_val.type == Value::Type::Iterator) {
+                            Iterator* iter = iter_val.iterator_v;
                             Value next_val = iter->next();
                             PUSH(next_val);
-                        } else if (iter_val.ptr_value->type_ == Object::Type::Instance) {
-                            Instance* instance = static_cast<Instance*>(iter_val.ptr_value);
+                        } else if (iter_val.type == Value::Type::Instance) {
+                            Instance* instance = iter_val.instance_v;
                             auto next_method_opt = instance->cls_->methods_->get(ZETA_STRING("_next"));
                             if(!next_method_opt.has_value()) {
                                 report_error(std::format("IterNext: class \"{}\" does not have a _next method with 0 arguments", instance->cls_->name_->data_), Error::Type::RuntimeError);
@@ -1761,7 +1754,7 @@ void VM::execute() {
                             }
                             Value next_method_val = *next_method_opt;
                             CALL_METHOD(next_method_val, iter_val, 0);
-                        } else if (iter_val.ptr_value->type_ == Object::Type::UserData) {
+                        } else if (iter_val.type == Value::Type::UserData) {
                             CALL_USERDATA_METHOD(iter_val, ZETA_STRING("_next"), 0);
                         } else {
                             report_error("IterNext: object must be an iterator, class instance or userdata", Error::Type::RuntimeError);
@@ -1773,7 +1766,7 @@ void VM::execute() {
                     case Builtin::NewArray: {
                         Value size_val = POP();
                         assert(size_val.type == Value::Type::Int);
-                        int64_t size = size_val.int_value;
+                        int64_t size = size_val.int_v;
                         assert(size >= 0);
                         Array* arr = gc_->allocate<Array>(gc_.get(), static_cast<uint32_t>(size));
                         PUSH(Value(arr));
@@ -1782,7 +1775,7 @@ void VM::execute() {
                     case Builtin::NewMap: {
                         Value size_val = POP();
                         assert(size_val.type == Value::Type::Int);
-                        int64_t size = size_val.int_value;
+                        int64_t size = size_val.int_v;
                         assert(size >= 0);
                         Map* map = gc_->allocate<Map>(gc_.get(), static_cast<uint32_t>(size));
                         PUSH(Value(map));
@@ -1791,67 +1784,13 @@ void VM::execute() {
                     case Builtin::Print: {
                         Value val = POP();
                         PUSH(Value::kNull); // print does not return a value, so we push null to maintain stack balance
-                        switch(val.type) {
-                            case Value::Type::Null: std::cout << "null"; break;
-                            case Value::Type::Bool: std::cout << (val.bool_value ? "true" : "false"); break;
-                            case Value::Type::Int: std::cout << val.int_value; break;
-                            case Value::Type::Float: std::cout << val.float_value; break;
-                            case Value::Type::String: std::cout << val.str_value->data_; break;
-                            case Value::Type::Function: std::cout << "<function>"; break;
-                            case Value::Type::Object: {
-                                switch(val.ptr_value->type_) {
-                                    case Object::Type::Array: std::cout << "<array>"; break;
-                                    case Object::Type::Map: std::cout << "<map>"; break;
-                                    case Object::Type::Class: std::cout << "<class>"; break;
-                                    case Object::Type::Instance: std::cout << "<instance>"; break;
-                                    case Object::Type::Iterator: std::cout << "<iterator>"; break;
-                                    case Object::Type::StrObj: {
-                                        StrObj* str_obj = static_cast<StrObj*>(val.ptr_value);
-                                        std::cout << (const char*)str_obj->data_->data();
-                                        break;
-                                    }
-                                    case Object::Type::UserData: std::cout << "<userdata>"; break;
-                                    default: assert(false); break;
-                                }
-                                break;
-                            }
-                            case Value::Type::NativeClass: std::cout << "<nativeclass>"; break;
-                            case Value::Type::Error: std::cout << "<error>"; break;
-                            default: assert(false); break;
-                        }
+                        print_value(val);
                         break;
                     }
                     case Builtin::Println: {
                         Value val = POP();
                         PUSH(Value::kNull); // println does not return a value, so we push null to maintain stack balance
-                        switch(val.type) { //TODO: 这些字符串要改
-                            case Value::Type::Null: std::cout << "null"; break;
-                            case Value::Type::Bool: std::cout << (val.bool_value ? "true" : "false"); break;
-                            case Value::Type::Int: std::cout << val.int_value; break;
-                            case Value::Type::Float: std::cout << val.float_value; break;
-                            case Value::Type::String: std::cout << val.str_value->data_; break;
-                            case Value::Type::Function: std::cout << "<function>"; break;
-                            case Value::Type::Object: {
-                                switch(val.ptr_value->type_) {
-                                    case Object::Type::Array: std::cout << "<array>"; break;
-                                    case Object::Type::Map: std::cout << "<map>"; break;
-                                    case Object::Type::Class: std::cout << "<class>"; break;
-                                    case Object::Type::Instance: std::cout << "<instance>"; break;
-                                    case Object::Type::Iterator: std::cout << "<iterator>"; break;
-                                    case Object::Type::StrObj: {
-                                        StrObj* str_obj = static_cast<StrObj*>(val.ptr_value);
-                                        std::cout << (const char*)str_obj->data_->data();
-                                        break;
-                                    }
-                                    case Object::Type::UserData: std::cout << "<userdata>"; break;
-                                    default: assert(false); break;
-                                }
-                                break;
-                            }
-                            case Value::Type::NativeClass: std::cout << "<nativeclass>"; break;
-                            case Value::Type::Error: std::cout << "<error>"; break;
-                            default: assert(false); break;
-                        }
+                        print_value(val);
                         std::cout << "\n";
                         break;
                     }
@@ -1865,12 +1804,12 @@ void VM::execute() {
                     case Builtin::Error: {
                         Value code = POP(); 
                         assert(code.type == Value::Type::Int);
-                        PUSH(Value(Value::Type::Error, code.int_value));
+                        PUSH(Value(Value::Type::Error, code.int_v));
                         break;
                     }
                     case Builtin::Check: {
                         Value val = POP();
-                        PUSH(Value(val.type != Value::Type::Error));
+                        PUSH(Value(!val.is_error()));
                         break;
                     }
                     case Builtin::Intern: {
@@ -1879,41 +1818,18 @@ void VM::execute() {
                             PUSH(str_val);
                             break;
                         }
-                        if(!(str_val.type == Value::Type::Object && str_val.ptr_value->type_ == Object::Type::StrObj)) {
+                        if(str_val.type != Value::Type::StrObj) {
                             report_error("Intern: argument must be a StrObj", Error::Type::RuntimeError);
                             push(Value::kError);
                             return;
                         }
-                        String* interned_str = intern_string(static_cast<StrObj*>(str_val.ptr_value));
+                        String* interned_str = intern_string(str_val.str_obj_v);
                         PUSH(Value(interned_str));
                         break;
                     }
                     case Builtin::Type: {
                         Value val = POP();
-                        switch(val.type) {
-                            case Value::Type::Null: PUSH(Value(ZETA_STRING("Null"))); break;
-                            case Value::Type::Bool: PUSH(Value(ZETA_STRING("Bool"))); break;
-                            case Value::Type::Int: PUSH(Value(ZETA_STRING("Int"))); break;
-                            case Value::Type::Float: PUSH(Value(ZETA_STRING("Float"))); break;
-                            case Value::Type::String: PUSH(Value(ZETA_STRING("String"))); break;
-                            case Value::Type::Function: PUSH(Value(ZETA_STRING("Function"))); break;
-                            case Value::Type::Object: {
-                                switch(val.ptr_value->type_) {
-                                    case Object::Type::Array: PUSH(Value(ZETA_STRING("Array"))); break;
-                                    case Object::Type::Map: PUSH(Value(ZETA_STRING("Map"))); break;
-                                    case Object::Type::Class: PUSH(Value(ZETA_STRING("Class"))); break;
-                                    case Object::Type::Instance: PUSH(Value(ZETA_STRING("Instance"))); break;
-                                    case Object::Type::Iterator: PUSH(Value(ZETA_STRING("Iterator"))); break;
-                                    case Object::Type::StrObj: PUSH(Value(ZETA_STRING("StrObj"))); break;
-                                    case Object::Type::UserData: PUSH(Value(ZETA_STRING("UserData"))); break;
-                                    default: assert(false); break;
-                                }
-                                break;
-                            }
-                            case Value::Type::NativeClass: PUSH(Value(ZETA_STRING("NativeClass"))); break;
-                            case Value::Type::Error: PUSH(Value(ZETA_STRING("Error"))); break;
-                            default: assert(false); break;
-                        }
+                        PUSH(Value(VM::type_name(val)));
                         break;
                     }
                     case Builtin::Int: {
@@ -1921,10 +1837,10 @@ void VM::execute() {
                         if(val.type == Value::Type::Int) {
                             PUSH(val);
                         } else if(val.type == Value::Type::Float) {
-                            PUSH(Value(static_cast<int64_t>(val.float_value)));
+                            PUSH(Value(static_cast<int64_t>(val.float_v)));
                         } else if(val.type == Value::Type::Bool) {
-                            PUSH(Value(static_cast<int64_t>(val.bool_value ? 1 : 0)));
-                        } else if(val.type == Value::Type::String || (val.type == Value::Type::Object && val.ptr_value->type_ == Object::Type::StrObj)) {
+                            PUSH(Value(static_cast<int64_t>(val.bool_v ? 1 : 0)));
+                        } else if(val.is_string()) {
                             try {
                                 PUSH(Value(static_cast<int64_t>(std::stoll(std::string(*val.as<std::string_view>())))));
                             } catch(const std::exception&) {
@@ -1944,10 +1860,10 @@ void VM::execute() {
                         if(val.type == Value::Type::Float) {
                             PUSH(val);
                         } else if(val.type == Value::Type::Int) {
-                            PUSH(Value(static_cast<double>(val.int_value)));
+                            PUSH(Value(static_cast<double>(val.int_v)));
                         } else if(val.type == Value::Type::Bool) {
-                            PUSH(Value(static_cast<double>(val.bool_value ? 1 : 0)));
-                        } else if(val.type == Value::Type::String || (val.type == Value::Type::Object && val.ptr_value->type_ == Object::Type::StrObj)) {
+                            PUSH(Value(static_cast<double>(val.bool_v ? 1 : 0)));
+                        } else if(val.is_string()) {
                             try {
                                 PUSH(Value(std::stod(std::string(*val.as<std::string_view>()))));
                             } catch(const std::exception&) {
@@ -1965,15 +1881,15 @@ void VM::execute() {
                     case Builtin::Str: {
                         Value val = POP();
                         if(val.type == Value::Type::Int) {
-                            std::string str = std::to_string(val.int_value);
+                            std::string str = std::to_string(val.int_v);
                             StrObj* str_obj = gc_->allocate<StrObj>(gc_.get(), str.c_str(), str.size());
                             PUSH(Value(str_obj));
                         } else if(val.type == Value::Type::Float) {
-                            std::string str = std::to_string(val.float_value);
+                            std::string str = std::to_string(val.float_v);
                             StrObj* str_obj = gc_->allocate<StrObj>(gc_.get(), str.c_str(), str.size());
                             PUSH(Value(str_obj));
                         } else if(val.type == Value::Type::Bool) {
-                            PUSH(Value(val.bool_value ? ZETA_STRING("true") : ZETA_STRING("false")));
+                            PUSH(Value(val.bool_v ? ZETA_STRING("true") : ZETA_STRING("false")));
                         } else if(val.type == Value::Type::Null) {
                             PUSH(Value(ZETA_STRING("null")));
                         } else {
@@ -1990,7 +1906,7 @@ void VM::execute() {
                             push(Value::kError);
                             return;
                         }
-                        if(!condition.bool_value) {
+                        if(!condition.bool_v) {
                             report_error("Assertion failed", Error::Type::RuntimeError);
                             push(Value::kError);
                             return;
@@ -2018,15 +1934,6 @@ void VM::execute() {
             }
         }
     }
-}
-
-String* VM::intern_string(const std::string& str) {
-    return string_table_.intern(str);
-}
-
-String* VM::intern_string(StrObj* str_obj) {
-    std::string str(static_cast<char*>(str_obj->data_->data()), str_obj->length_);
-    return intern_string(str);
 }
 
 void VM::push_frame(Routine* routine) {

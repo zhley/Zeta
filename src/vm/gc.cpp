@@ -83,15 +83,15 @@ void GC::write_barrier(Object* src, Object** field, Object* value) {
 
 void GC::write_barrier(Object* src, Value* field, Value value) {
     if (is_old(src)) {
-        if(value.type == Value::Type::Object && is_young(value.ptr_value)) {
-            remembered_set_.insert(&field->ptr_value);
-        } else if(field->type == Value::Type::Object && is_young(field->ptr_value)) {
-            remembered_set_.erase(&field->ptr_value);
+        if(value.is_object() && is_young(value.object_v)) {
+            remembered_set_.insert(&field->object_v);
+        } else if(field->is_object() && is_young(field->object_v)) {
+            remembered_set_.erase(&field->object_v);
         }
-        // if(value.type == Value::Type::Object && is_young(value.ptr_value)) {
-        //     remembered_set_.insert(&field->ptr_value);
+        // if(value.is_object() && is_young(value.object_v)) {
+        //     remembered_set_.insert(&field->object_v);
         // } else {
-        //     remembered_set_.erase(&field->ptr_value);
+        //     remembered_set_.erase(&field->object_v);
         // }
     }
     *field = value;
@@ -227,9 +227,9 @@ bool GC::grow_heap(int min_size) {
         ptr += obj->size();
     }
     for_each_root([this, &offset](Value& v){
-        if(v.type == Value::Type::Object) {
-            assert(is_old(v.ptr_value));
-            v.ptr_value = (Object*)((char*)v.ptr_value + offset);
+        if(v.is_object()) {
+            assert(is_old(v.object_v));
+            v.object_v = (Object*)((char*)v.object_v + offset);
         }
     });
     assert(remembered_set_.empty());
@@ -266,8 +266,8 @@ void GC::minor_gc() {
     // get root
     std::vector<Object**> roots;
     for_each_root([this, &roots, &worklist](Value& v){
-        if(v.type == Value::Type::Object && is_young(v.ptr_value)) {
-            roots.push_back(&v.ptr_value);
+        if(v.is_object() && is_young(v.object_v)) {
+            roots.push_back(&v.object_v);
         }
     });
 
@@ -396,11 +396,11 @@ void GC::full_gc(){
 
     // collect and mark
     for_each_root([&roots, &worklist](Value& v){
-        if(v.type == Value::Type::Object) {
-            roots.push_back(&v.ptr_value);
-            if(!v.ptr_value->gc_word_.marked) {
-                v.ptr_value->gc_word_.marked = true;
-                worklist.push_back(v.ptr_value);
+        if(v.is_object()) {
+            roots.push_back(&v.object_v);
+            if(!v.object_v->gc_word_.marked) {
+                v.object_v->gc_word_.marked = true;
+                worklist.push_back(v.object_v);
             }
         }
     });

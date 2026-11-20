@@ -324,20 +324,6 @@ public:
     void pop_temp_root(Value* val);
 
     /**
-     * @brief 将字符串驻留（interning），返回驻留的不可变 String。
-     * @param str 字符串内容
-     * @return 驻留字符串指针
-     */
-    static String* intern_string(const std::string& str);
-
-    /**
-     * @brief 将 StrObj 的内容驻留为不可变 String。
-     * @param str_obj 字符串对象
-     * @return 驻留字符串指针
-     */
-    static String* intern_string(StrObj* str_obj);
-
-    /**
      * @brief 将错误报告给当前错误处理器。
      * @param message 错误描述
      * @param type 错误类型，默认 RuntimeError
@@ -354,6 +340,26 @@ public:
             error_handler_({type, "<MainFrame>", 0, message});
         }
     }
+
+    /**
+     * @brief 将字符串驻留（interning），返回驻留的不可变 String。
+     * @param str 字符串内容
+     * @return 驻留字符串指针
+     */
+    static String* intern_string(const std::string& str) {
+        return string_table_.intern(str);
+    }
+
+    /**
+     * @brief 将 StrObj 的内容驻留为不可变 String。
+     * @param str_obj 字符串对象
+     * @return 驻留字符串指针
+     */
+    static String* intern_string(StrObj* str_obj) {
+        return intern_string(std::string(str_obj->data(), str_obj->length()));
+    }
+
+    static String* type_name(Value val);
 
 private:
     Config config_;
@@ -415,45 +421,44 @@ private:
     }
 
     class StringTable {
-
-#define ZETA_PRE_STRING_LIST(X) \
-    X(_iter) \
-    X(_next) \
-    X(_equals) \
-    X(_init) \
-    X(size) \
-    X(add) \
-    X(len) \
-    X(Null) \
-    X(Int) \
-    X(Float) \
-    X(Bool) \
-    X(String) \
-    X(Object) \
-    X(Error) \
-    X(Block) \
-    X(Array) \
-    X(Map) \
-    X(Function) \
-    X(Class) \
-    X(Instance) \
-    X(Iterator) \
-    X(StrObj) \
-    X(UserData) \
-    X(NativeClass) \
-    X(true) \
-    X(false) \
-    X(null)
-#define ZETA_X1(name) String(#name),
-#define ZETA_X2(name) IDX_##name,
-#define ZETA_X3(name) if (str == #name) return static_cast<int>(Index::IDX_##name);
-
-    enum class Index {
-        ZETA_PRE_STRING_LIST(ZETA_X2)
-        COUNT
-    };
-
+        #define ZETA_PRE_STRING_LIST(X) \
+            X(_iter) \
+            X(_next) \
+            X(_equals) \
+            X(_init) \
+            X(size) \
+            X(add) \
+            X(len) \
+            X(Null) \
+            X(Int) \
+            X(Float) \
+            X(Bool) \
+            X(String) \
+            X(Object) \
+            X(Error) \
+            X(Block) \
+            X(Array) \
+            X(Map) \
+            X(Function) \
+            X(Class) \
+            X(Instance) \
+            X(Iterator) \
+            X(StrObj) \
+            X(UserData) \
+            X(NativeClass) \
+            X(true) \
+            X(false) \
+            X(null)
+        #define ZETA_X1(name) String(#name),
+        #define ZETA_X2(name) IDX_##name,
+        #define ZETA_X3(name) if (str == #name) return static_cast<int>(Index::IDX_##name);
+        
     public:
+        enum class Index {
+            ZETA_PRE_STRING_LIST(ZETA_X2)
+            COUNT
+        };
+
         inline static constexpr int kPreCount = static_cast<int>(Index::COUNT);
 
         StringTable() {
@@ -471,6 +476,7 @@ private:
             }
         }
 
+        // TODO: 改成 string_view
         String* intern(const std::string& str) {
             auto it = table_.find(str);
             if (it != table_.end()) {
@@ -501,10 +507,10 @@ private:
         std::unordered_map<std::string, String*> table_;
         String pre_interned_[kPreCount] = { ZETA_PRE_STRING_LIST(ZETA_X1) };
 
-#undef ZETA_X3
-#undef ZETA_X2
-#undef ZETA_X1
-#undef ZETA_PRE_STRING_LIST
+        #undef ZETA_X3
+        #undef ZETA_X2
+        #undef ZETA_X1
+        #undef ZETA_PRE_STRING_LIST
     };
 
     static StringTable string_table_;
