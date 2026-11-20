@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <iostream>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 #include <memory>
@@ -346,7 +347,7 @@ public:
      * @param str 字符串内容
      * @return 驻留字符串指针
      */
-    static String* intern_string(const std::string& str) {
+    static String* intern_string(std::string_view str) {
         return string_table_.intern(str);
     }
 
@@ -356,7 +357,7 @@ public:
      * @return 驻留字符串指针
      */
     static String* intern_string(StrObj* str_obj) {
-        return intern_string(std::string(str_obj->data(), str_obj->length()));
+        return intern_string(std::string_view(str_obj->data(), str_obj->length()));
     }
 
     static String* type_name(Value val);
@@ -436,16 +437,11 @@ private:
             X(String) \
             X(Object) \
             X(Error) \
-            X(Block) \
             X(Array) \
             X(Map) \
             X(Function) \
             X(Class) \
             X(Instance) \
-            X(Iterator) \
-            X(StrObj) \
-            X(UserData) \
-            X(NativeClass) \
             X(true) \
             X(false) \
             X(null)
@@ -476,14 +472,13 @@ private:
             }
         }
 
-        // TODO: 改成 string_view
-        String* intern(const std::string& str) {
+        String* intern(std::string_view str) {
             auto it = table_.find(str);
             if (it != table_.end()) {
                 return it->second;
             }
-            String* new_str = new String(str.c_str(), str.length());
-            table_.emplace(str, new_str);
+            String* new_str = new String(str.data(), str.length());
+            table_.emplace(std::string(str), new_str);
             return new_str;
         }
 
@@ -504,7 +499,20 @@ private:
         }
 
     private:
-        std::unordered_map<std::string, String*> table_;
+        struct StringHash {
+            using is_transparent = void;
+            size_t operator()(std::string_view sv) const noexcept {
+                return std::hash<std::string_view>{}(sv);
+            }
+        };
+        struct StringEq {
+            using is_transparent = void;
+            bool operator()(std::string_view a, std::string_view b) const noexcept {
+                return a == b;
+            }
+        };
+        
+        std::unordered_map<std::string, String*, StringHash, StringEq> table_;
         String pre_interned_[kPreCount] = { ZETA_PRE_STRING_LIST(ZETA_X1) };
 
         #undef ZETA_X3
