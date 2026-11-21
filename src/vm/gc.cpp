@@ -20,7 +20,6 @@ GC::GC(VM* vm) : vm_(vm), remembered_set_(512) {
     heap_size_ = vm->config_.init_heap_size * 1024;
     heap_ = std::malloc(heap_size_);
     if (!heap_) {
-        vm->report_error("Failed to allocate heap memory", VM::Error::Type::VMError);
         throw VMException(VMException::Type::OutOfMemory);
         return;
     }
@@ -102,7 +101,7 @@ UserData* GC::adopt(NativeClass* type, const Value* args, int argc) {
     UserData* ud = allocate<UserData>();
     void* data = type->create(args, argc);
     if (!data) {
-        vm_->report_error("Adopt: NativeClass::create() failed", VM::Error::Type::RuntimeError);
+        vm_->report_error("Adopt: NativeClass::create() failed", VM::Error::Type::Host);
         return nullptr;
     }
     ud->type_ = type;
@@ -178,7 +177,6 @@ Object* GC::allocate_in_old(int size) {
             if(cur_old_ptr_ > (char*)old_end_) {
                 cur_old_ptr_ = (char*)cur_old_ptr_ - size;
                 if(!grow_heap(size * (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE) / ZETA_GC_OLD_SCALE)) {
-                    vm_->report_error(std::format("Heap limit exceeded [current heap size: {} bytes, max heap size: {} bytes]", heap_size_, max_heap_size_), VM::Error::Type::VMError);
                     throw VMException(VMException::Type::HeapLimitExceeded);
                     return nullptr;
                 }
@@ -445,7 +443,6 @@ void GC::full_gc(){
         int min_size = ALIGN8(total_size * (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE) / ZETA_GC_OLD_SCALE);
         bool unlimited = (max_heap_size_ == -1);
         if(!unlimited && heap_size_ >= max_heap_size_) {
-            vm_->report_error(std::format("Heap limit exceeded [current heap size: {} bytes, max heap size: {} bytes]", heap_size_, max_heap_size_), VM::Error::Type::VMError);
             throw VMException(VMException::Type::HeapLimitExceeded);
             return;
         }
@@ -457,13 +454,11 @@ void GC::full_gc(){
             new_size = max_heap_size_;
         }
         if(new_size < heap_size_ + min_size) {
-            vm_->report_error(std::format("Heap limit exceeded [current heap size: {} bytes, max heap size: {} bytes]", heap_size_, max_heap_size_), VM::Error::Type::VMError);
             throw VMException(VMException::Type::HeapLimitExceeded);
             return;
         }
         void* new_heap = std::malloc(new_size);
         if (!new_heap) {
-            vm_->report_error("Out of memory", VM::Error::Type::VMError);
             throw VMException(VMException::Type::OutOfMemory);
         }
         int new_young_size = ALIGN8(new_size * ZETA_GC_YOUNG_SCALE / (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE));

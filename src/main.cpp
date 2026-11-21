@@ -91,10 +91,10 @@ int run_module(const std::unique_ptr<Zeta::Module>& module, const RuntimeConfig&
     bool runtime_error_occurred = false;
     Zeta::VM vm(Zeta::VM::Config{config.stack_size, config.init_heap_size, config.max_heap_size, config.module_search_paths});
     vm.set_error_handler([&runtime_error_occurred](const Zeta::VM::Error& error) {
-        if (error.type == Zeta::VM::Error::RuntimeError) {
-            std::cerr << std::format("[Runtime Error][line {} in {}]: {}\n", error.line, error.module_name, error.message);
+        if (error.is_vm_error()) {
+            std::cerr << std::format("[VM][{} Error]: {}\n", Zeta::VM::Error::type_name(error.type), error.message);
         } else {
-            std::cerr << std::format("[VM Error]: {}\n", error.message);
+            std::cerr << std::format("[RT][{} Error][line {} in {}]: {}\n", Zeta::VM::Error::type_name(error.type), error.line, error.module_name, error.message);
         }
         runtime_error_occurred = true;
     });

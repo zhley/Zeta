@@ -158,7 +158,7 @@ public:
     void set_field(void* instance, Zeta::String* field_name, const Zeta::Value& value) override {
         auto* p = static_cast<HostPoint*>(instance);
         if (value.type != Zeta::Value::Type::Int) {
-            vm_->report_error("HostPoint.setField: value must be Int");
+            vm_->report_error("HostPoint.setField: value must be Int", Zeta::VM::Error::Type::Type);
             return;
         }
         if (field_name == name_x_) {
@@ -166,7 +166,7 @@ public:
         } else if (field_name == name_y_) {
             p->y = value.int_v;
         } else {
-            vm_->report_error("HostPoint.setField: unknown field");
+            vm_->report_error("HostPoint.setField: unknown field", Zeta::VM::Error::Type::Name);
         }
     }
 
@@ -174,27 +174,27 @@ public:
         auto* p = static_cast<HostPoint*>(instance);
         if (method_name == name_get_x_) {
             if (argc != 0) {
-                vm_->report_error("HostPoint.get_x: argc must be 0");
+                vm_->report_error("HostPoint.get_x: argc must be 0", Zeta::VM::Error::Type::Type);
                 vm_->push(Zeta::Value::kError);
                 return;
             }
             vm_->push(Zeta::Value(p->x));
         } else if (method_name == name_get_y_) {
             if (argc != 0) {
-                vm_->report_error("HostPoint.get_y: argc must be 0");
+                vm_->report_error("HostPoint.get_y: argc must be 0", Zeta::VM::Error::Type::Type);
                 vm_->push(Zeta::Value::kError);
                 return;
             }
             vm_->push(Zeta::Value(p->y));
         } else if (method_name == name_set_x_) {
             if (argc != 1) {
-                vm_->report_error("HostPoint.set_x: argc must be 1 (v, excluding this)");
+                vm_->report_error("HostPoint.set_x: argc must be 1 (v, excluding this)", Zeta::VM::Error::Type::Type);
                 vm_->push(Zeta::Value::kError);
                 return;
             }
             Zeta::Value v = vm_->get_local(1);
             if (v.type != Zeta::Value::Type::Int) {
-                vm_->report_error("HostPoint.set_x: v must be Int");
+                vm_->report_error("HostPoint.set_x: v must be Int", Zeta::VM::Error::Type::Type);
                 vm_->push(Zeta::Value::kError);
                 return;
             }
@@ -202,7 +202,7 @@ public:
             vm_->push(Zeta::Value::kNull);
         } else if (method_name == name_sum_) {
             if (argc != 0) {
-                vm_->report_error("HostPoint.sum: argc must be 0");
+                vm_->report_error("HostPoint.sum: argc must be 0", Zeta::VM::Error::Type::Type);
                 vm_->push(Zeta::Value::kError);
                 return;
             }
@@ -210,7 +210,7 @@ public:
         } else if (method_name == name_equals_) {
             // _equals(other) -> Bool; used by == / !=
             if (argc != 1) {
-                vm_->report_error("HostPoint._equals: argc must be 1 (other, excluding this)");
+                vm_->report_error("HostPoint._equals: argc must be 1 (other, excluding this)", Zeta::VM::Error::Type::Type);
                 vm_->push(Zeta::Value::kError);
                 return;
             }
@@ -227,7 +227,7 @@ public:
         } else if (method_name == name_iter_) {
             // _iter() -> this (iterates x then y)
             if (argc != 0) {
-                vm_->report_error("HostPoint._iter: argc must be 0");
+                vm_->report_error("HostPoint._iter: argc must be 0", Zeta::VM::Error::Type::Type);
                 vm_->push(Zeta::Value::kError);
                 return;
             }
@@ -236,7 +236,7 @@ public:
         } else if (method_name == name_next_) {
             // _next() -> Int or Error when exhausted
             if (argc != 0) {
-                vm_->report_error("HostPoint._next: argc must be 0");
+                vm_->report_error("HostPoint._next: argc must be 0", Zeta::VM::Error::Type::Type);
                 vm_->push(Zeta::Value::kError);
                 return;
             }
@@ -250,7 +250,7 @@ public:
                 vm_->push(Zeta::Value::kError);
             }
         } else {
-            vm_->report_error("HostPoint: unknown method");
+            vm_->report_error("HostPoint: unknown method", Zeta::VM::Error::Type::Name);
             vm_->push(Zeta::Value::kError);
         }
     }
@@ -281,7 +281,7 @@ void native_make_point(Zeta::VM* vm, int argc) {
     HostPoint* raw = pt.get();
     g_host_points.push_back(std::move(pt));
     if (g_native_point_index < 0) {
-        vm->report_error("make_point: NativePoint not registered");
+        vm->report_error("make_point: NativePoint not registered", Zeta::VM::Error::Type::Name);
         vm->push(Zeta::Value::kError);
         return;
     }

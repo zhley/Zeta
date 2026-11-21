@@ -78,14 +78,51 @@ public:
     /**
      * @brief A runtime or VM error reported through ErrorHandler.
      */
-    struct Error{ 
-        /// Error category: RuntimeError for errors raised by Zeta code or the host,
-        /// VMError for internal VM failures.
-        enum Type{ RuntimeError, VMError } type; ///< Category of this error.
+    struct Error {
+        /// Error category.
+        enum class Type {
+            // VM errors.
+            Internal,   ///< Internal VM failure, e.g. corrupted bytecode.
+            Module,     ///< Module loading, linking or resolution failure.
+            Host,       ///< The host violated a documented interop contract.
+
+            // Runtime errors.
+            Type,       ///< Type mismatch or wrong argument count.
+            Name,       ///< A name (map key, field or method) was not found.
+            Bounds,     ///< Index out of bounds.
+            Arithmetic, ///< Arithmetic failure, e.g. division by zero.
+            Conversion, ///< Value conversion failure.
+            Assertion,  ///< A failed assertion.
+            Halt,       ///< The halt instruction terminated the program.
+            Other       ///< Any other error.
+        };
+
+        Type type; ///< Category of this error.
         std::string module_name; ///< Name of the module where the error occurred.
         uint32_t line;          ///< Line number where the error occurred.
         std::string message;    ///< Error description.
-    }; // TODO: 要有更多更细致的错误类型
+
+        /// Whether the VM itself raised this error instead of the executed Zeta code.
+        bool is_vm_error() const { return type < Type::Type; }
+
+        /// Returns the human readable name of @p type.
+        static const char* type_name(Type type) {
+            switch (type) {
+                case Type::Internal:   return "Internal";
+                case Type::Module:     return "Module";
+                case Type::Host:       return "Host";
+                case Type::Type:       return "Type";
+                case Type::Name:       return "Name";
+                case Type::Bounds:     return "Bounds";
+                case Type::Arithmetic: return "Arithmetic";
+                case Type::Conversion: return "Conversion";
+                case Type::Assertion:  return "Assertion";
+                case Type::Halt:       return "Halt";
+                case Type::Other:      return "Other";
+            }
+            return "Unknown";
+        }
+    };
 
     // Runtime metadata of a module (mapping from compile-time to runtime data).
     struct ModuleInfo{
@@ -421,11 +458,9 @@ public:
      * raised by a native function is attributed to its Zeta caller.
      *
      * @param message Error description.
-     * @param type Error category; defaults to Error::Type::RuntimeError.
-     * @note Host code can only report runtime errors, so the second parameter normally does
-     *       not need to be passed.
+     * @param type Error category.
      */
-    void report_error(const std::string& message, Error::Type type = Error::Type::RuntimeError) {
+    void report_error(const std::string& message, Error::Type type) {
         StackFrame* frame = cur_frame_;
         assert(stack_frames_.size() > 0);
         while (frame > stack_frames_.data() && !frame->routine) --frame;
@@ -506,10 +541,10 @@ private:
     void pop_frame();
 
     static void default_error_handler(const Error& error) {
-        if (error.type == Error::RuntimeError) {
-            std::cout << std::format("[Runtime Error][line {} in {}]: {}\n", error.line, error.module_name, error.message);
+        if (error.is_vm_error()) {
+            std::cout << std::format("[VM][{} Error]: {}\n", Error::type_name(error.type), error.message);
         } else {
-            std::cout << std::format("[VM Error]: {}\n", error.message);
+            std::cout << std::format("[RT][{} Error][line {} in {}]: {}\n", Error::type_name(error.type), error.line, error.module_name, error.message);
         }
     }
 
