@@ -70,7 +70,7 @@ enum class Opcode : uint8_t {
     Halt        = 0xFF
 };
 
-// NOTE: 内置函数必须有编译期确定的操作数栈深度增量
+// NOTE: A builtin must have an operand stack depth delta known at compile time.
 enum class Builtin : uint8_t {
     GetIter     = 0x00,
     IterNext    = 0x01,
@@ -256,11 +256,27 @@ struct ExtSymbol{
     }
 };
 
+/**
+ * @brief A compiled module.
+ *
+ * Produced by compile_module() or deserialize_module() and consumed by VM::load_module()
+ * and serialize_module(). The module is owned by the caller and must stay alive until it
+ * has been loaded; the VM keeps only the runtime data derived from it.
+ */
 struct Module{
-    std::string name; // NOTE: 模块唯一标识符. 由得到该模块的文件路径去掉扩展名后得到, 例如 "/lib/zeta/math.zt" -> "/lib/zeta/math", "C:\\lib\\zeta\\math.ztc" -> "C:\\lib\\zeta\\math"
+    /// @brief Unique module identifier
+    ///
+    /// The module name is built from the file path with the extension removed, e.g.:
+    /// - "/lib/zeta/math.zt" -> "/lib/zeta/math"
+    /// - "C:\\lib\\zeta\\math.ztc" -> "C:\\lib\\zeta\\math"
+    std::string name;
+    /// @brief The module's imports, in the order they were declared.
     std::vector<std::string> imports;
+    /// @brief Global symbols defined by this module, keyed by symbol name.
     std::unordered_map<std::string, Symbol> global_syms;
+    /// @brief Symbols referenced by this module but defined elsewhere.
     std::vector<ExtSymbol> external_syms;
+    /// @brief Function prototypes, in module-local index order.
     std::vector<std::unique_ptr<Proto>> protos;
 };
 

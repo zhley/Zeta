@@ -12,7 +12,8 @@
 
 // TODO: 需要做优化
 
-// NOTE: 模块别名和全局符号名可能冲突, 行为: 优先模块别名
+// NOTE: A module alias and a global symbol name may collide; in that case the module alias
+// takes precedence.
 
 // TODO: 构造函数就是将类名作为函数名进行调用, 返回一个实例; 放到运行期处理: 遇到函数调用, 发现栈顶是类, 则调用方法表中的构造函数.
 // 函数都会返回一个值, 没有返回值的函数自动返回 Null. 构造函数显式返回this, 否则构造出的实例可能保存不下来, 编译器暂时不做检查.
@@ -439,7 +440,7 @@ void Translator::visit(AST::ConditionalExp& conditional_exp) {
 void Translator::visit(AST::BinaryExp& binary_exp) {
     record_lineno(binary_exp.line);
     if(binary_exp.op == AST::BinaryExp::Op::And){
-        // NOTE: 表达式结果可能不是布尔类型, 但应该不重要
+        // NOTE: The result of the expression may not be a Bool, but that should not matter.
         binary_exp.left->accept(*this);
         push_opcode(Opcode::Dup);
         push_opcode(Opcode::JumpIfFalse);

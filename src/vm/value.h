@@ -29,17 +29,34 @@ class UserData;
 struct Value;
 class VM;
 
+/// Signature of a function callable from Zeta code.
 using NativeFunction = void(*)(VM* vm, int argc);
 
 // TODO: 标出哪些操作会触发 GC.
 
-// NOTE: 程序正常的情况下, Value 的值部分一定是有效的, 不会出现空指针, 表示空值一定是用 Null.
+// NOTE: In a well-formed program the payload of a Value is always valid, never a null
+// pointer; the empty value is always represented by Null.
 // 16 Bytes
+/**
+ * @brief A dynamically typed Zeta value.
+ *
+ * A Value is a tagged union: `type` selects the active member of the 8-byte `val` union.
+ * Non-GC values (Null, Int, Float, Bool, String, Function, NativeFunc, NativeClass, Error)
+ * live entirely inside the Value; GC values (Array, Map, Class, Instance, Iterator, StrObj,
+ * UserData) hold a pointer into the VM heap.
+ *
+ * @note A Value does not keep the object it points to alive by itself. Unless the value is
+ *       reachable from a root (the VM stack, a global, or a temporary root), a garbage
+ *       collection may move its object and leave the stored pointer dangling.
+ */
 struct Value {
+    /// The null value.
     static const Value kNull;
+    /// The error sentinel, produced when a VM operation fails.
     static const Value kError;
 
-    // NOTE: 类型与值域一一对应; 0x00 - 0x0F 为非 GC 对象, 0x10 起为 GC 对象 (见 is_object()).
+    // NOTE: The type tag and the payload correspond one to one; 0x00 - 0x0F are non-GC
+    // values, 0x10 and above are GC objects (see is_object()).
     enum class Type : uint8_t {
         Null = 0x00,
         Int,
@@ -49,7 +66,7 @@ struct Value {
         Function,
         NativeFunc,
         NativeClass,
-        Error, // flag for error, val is error code
+        Error, // flag for error, error_v is error code // TODO: 可以将一个只包含小写字母和下划线的长度不超过 13 的字符串映射到 64 位空间, 作为一种可读错误码.
         Array = 0x10,
         Map,
         Class,
@@ -76,8 +93,9 @@ struct Value {
         UserData* user_data_v;
         Object* object_v;
         uint64_t val;
-    }; // NOTE: 每个域都必须占满 8 字节.
+    }; // NOTE: every member must fill 8 bytes.
 
+    // Constructors, one per payload type; the tag is deduced from the parameter type.
     explicit Value() : type(Type::Null), val(0) {}
     explicit Value(int64_t i) : type(Type::Int), int_v(i) {}
     explicit Value(double f) : type(Type::Float), float_v(f) {}
@@ -93,62 +111,113 @@ struct Value {
     explicit Value(Iterator* iter) : type(Type::Iterator), iterator_v(iter) {}
     explicit Value(StrObj* str_obj) : type(Type::StrObj), str_obj_v(str_obj) {}
     explicit Value(UserData* user_data) : type(Type::UserData), user_data_v(user_data) {}
+    /// Builds an arbitrary (tag, payload) pair without any check; for VM internals.
     Value(Type t, uint64_t v) : type(t), val(v) {}
 
-    // strict equality check
+    /// Strict equality: both the tag and the payload must match.
     bool operator==(const Value& other) const {
         return type == other.type && val == other.val;
     }
 
+    /// Strict inequality.
     bool operator!=(const Value& other) const {
         return !(*this == other);
     }
 
+    /// Truthiness of the value, following the semantics of the Zeta language.
     explicit operator bool() const;
 
+    /// Whether the value is a GC-managed object.
     bool is_object() const { return (static_cast<uint8_t>(type) & 0xF0) != 0; }
 
-    // NOTE: 语义层面的 11 种类型
+    // NOTE: the 11 semantic types of the language. Each predicate accepts every internal
+    // representation of its semantic type, e.g. is_string() accepts both the interned
+    // String and the heap-allocated StrObj.
+    /// Whether the value is Null.
     bool is_null() const { return type == Type::Null; }
+    /// Whether the value is an Int.
     bool is_int() const { return type == Type::Int; }
+    /// Whether the value is a Float.
     bool is_float() const { return type == Type::Float; }
+    /// Whether the value is a Bool.
     bool is_bool() const { return type == Type::Bool; }
+    /// Whether the value is the error sentinel.
     bool is_error() const { return type == Type::Error; }
+    /// Whether the value is a String or a StrObj.
     bool is_string() const { return type == Type::String || type == Type::StrObj; }
+    /// Whether the value is a Zeta function or a native function.
     bool is_function() const { return type == Type::Function || type == Type::NativeFunc; }
+    /// Whether the value is a Zeta class or a native class.
     bool is_class() const { return type == Type::Class || type == Type::NativeClass; }
+    /// Whether the value is an Instance, an Iterator or a UserData.
     bool is_instance() const { return type == Type::Instance || type == Type::UserData || type == Type::Iterator; }
+    /// Whether the value is an Array.
     bool is_array() const { return type == Type::Array; }
+    /// Whether the value is a Map.
     bool is_map() const { return type == Type::Map; }
 
+    /**
+     * @brief Converts the value to a concrete type, applying the language conversions.
+     *
+     * Supported type parameters:
+     *  - integral and floating point types: Int and Float convert to each other;
+     *  - bool: only a Bool value converts;
+     *  - String*: only an interned String converts, a StrObj must be interned first;
+     *  - Routine*, NativeFunction, NativeClass*: the matching function or class value;
+     *  - Object*: any GC-managed object;
+     *  - Array*, Map*, Class*, Instance*, Iterator*, StrObj*, UserData*: the matching
+     *    object type;
+     *  - std::string_view and std::string: the content of a String or of a StrObj.
+     *
+     * @return The converted value, or std::nullopt when the conversion is not possible.
+     * @note A returned pointer refers to VM-managed memory: it becomes stale when a garbage
+     *       collection moves the object, and a returned std::string_view must not outlive
+     *       the object it points into.
+     */
     template<typename T>
     std::optional<T> as() const;
 };
 
+/**
+ * @brief Runtime representation of a compiled function.
+ *
+ * The VM creates one Routine per prototype when a module is loaded; Zeta code sees it as a
+ * function value (Value::Type::Function).
+ */
 struct Routine{
-    std::vector<uint8_t> bytecode;
-    std::vector<std::pair<uint32_t, uint32_t>> line_info;
-    std::string module_name; // the module this routine belongs to
-    std::vector<Value> constants;
-    uint32_t arity;
-    uint32_t local_count;
-    uint32_t max_stack_size; // max operand stack size
-    Class* owner_class = nullptr; // the class this method is defined in, nullptr for plain functions; set at module load time
+    std::vector<uint8_t> bytecode; ///< Encoded instructions.
+    std::vector<std::pair<uint32_t, uint32_t>> line_info; ///< <bytecode offset, source line> table, sorted by offset.
+    std::string module_name; ///< The module this routine belongs to.
+    std::vector<Value> constants; ///< Constant pool.
+    uint32_t arity; ///< Number of parameters, `this` included for methods.
+    uint32_t local_count; ///< Number of local slots, parameters included.
+    uint32_t max_stack_size; ///< Max operand stack size.
+    Class* owner_class = nullptr; ///< The class this method is defined in, nullptr for plain functions.
 };
 
 // TODO: 删掉多余友元, 只保留 VM, GC.
 
 // TODO: using String_ = const String*;
-// immutable string
-// String directly managed by VM
+/**
+ * @brief An immutable, interned string.
+ *
+ * Strings are owned by static storage within the VM, so pointers to them stay
+ * valid even across garbage collections. Identical contents always map to the same String,
+ * which makes pointer comparison a valid equality test.
+ *
+ * Obtain one with VM::intern_string().
+ */
 class String {
 public:
     friend class VM;
     friend class Map;
     friend class Value;
 
+    /// Returns the characters of the string; always null terminated.
     const char* data() const { return data_; }
+    /// Returns the length in bytes, excluding the terminating null character.
     uint32_t length() const { return length_; }
+    /// Returns the cached hash of the content.
     uint32_t hash() const { return hash_; }
 
 private:
@@ -170,7 +239,13 @@ private:
     }
 };
 
-// allocated on heap, managed by GC
+/**
+ * @brief Base class of every GC-managed heap object.
+ *
+ * Array, Map, Class, Instance, Iterator, StrObj and UserData all derive from Object. The
+ * pointer stored in a Value of a GC type points at an Object, and a garbage collection may
+ * move it, so such pointers must not be cached across allocations.
+ */
 // 16 Bytes
 class Object {
 public:
@@ -190,6 +265,7 @@ public:
         UserData
     };
 
+    /// Returns the runtime type of the object.
     Type type() const { return type_; }
 
 protected:
@@ -238,6 +314,11 @@ private:
     Block(uint32_t size, ElemType elem_type) : Object(Type::Block), size_(size), elem_type_(elem_type) {}
 };
 
+/**
+ * @brief A dynamically sized array of Values, allocated on the GC heap.
+ *
+ * Create one with VM::new_array().
+ */
 // 40 Bytes
 class Array : public Object {
 public:
@@ -247,14 +328,22 @@ public:
     friend class Object;
     friend class Value;
 
+    /// Returns the number of elements.
     uint32_t size() const { return size_; }
+    /// Returns the current capacity, counted in elements.
     uint32_t capacity() const { return capacity_; }
 
+    /// Appends a value.
+    /// @note May trigger a garbage collection.
     void add(const Value& value);
+    /// Overwrites the element at @p index, which must be within size().
     void set(uint32_t index, const Value& value);
+    /// Returns the element at @p index, which must be within size().
     Value get(uint32_t index) const;
 
-    // function f should not modify the array because write barrier must be called when elements are modified.
+    /// Visits every element in order.
+    /// @note The callback must not modify the array, because every write has to go through
+    ///       the GC write barrier.
     template<typename F>
     requires std::is_invocable_v<F, const Value&> || std::is_invocable_v<F, Value>
     void for_each(F&& f) const {
@@ -274,6 +363,11 @@ private:
     Array(GC* gc, uint32_t size);
 };
 
+/**
+ * @brief A hash map from interned String keys to Values, allocated on the GC heap.
+ *
+ * Create one with VM::new_map().
+ */
 // 48 Bytes
 class Map : public Object {
 public:
@@ -284,16 +378,25 @@ public:
     friend class Value;
     friend class Instance;
 
+    /// One key/value slot; keys are always interned strings.
     struct Entry {
         String* key;
         Value value;
     };
 
+    /// Inserts @p value under @p key, replacing any previous binding.
+    /// @note May trigger a garbage collection
     void set(String* key, const Value& value);
+    /// Returns the value bound to @p key, or std::nullopt when it is absent.
     std::optional<Value> get(String* key) const;
+    /// Whether @p key is bound to a value.
     bool contains(String* key) const;
+    /// Removes @p key; returns whether it was present.
     bool remove(String* key);
 
+    /// Visits every entry in unspecified order.
+    /// @note The callback must not modify the map, because every write has to go through
+    ///       the GC write barrier.
     template<typename F>
     requires std::is_invocable_v<F, String*, const Value&> || std::is_invocable_v<F, String*, Value>
     void for_each(F&& f) const {
@@ -305,9 +408,11 @@ public:
         }
     }
 
+    /// Hash function applied to keys.
     static uint32_t hash(const String* str) {
         return str->hash_;
     }
+    /// Key equality; interning makes the pointer comparison sufficient in practice.
     static bool equal(const String* a, const String* b) {
         // String interning ensures that the second path is generally not triggered
         return a == b || (a->length_ == b->length_ && std::memcmp(a->data_, b->data_, a->length_) == 0); 
@@ -328,6 +433,9 @@ private:
     void rehash(uint32_t new_capacity);
 };
 
+/**
+ * @brief A Zeta class object, allocated on the GC heap.
+ */
 // 48 Bytes
 class Class : public Object {
 public:
@@ -336,8 +444,11 @@ public:
     friend class Object;
     friend class Instance;
 
+    /// Returns the name of the class.
     String* name() const { return name_; }
+    /// Returns the base class, or nullptr for a root class.
     Class* base() const { return base_; }
+    /// Looks up a method defined directly in this class; base classes are not searched.
     std::optional<Value> get_method(String* method_name) const { return methods_->get(method_name); }
 
 private:
@@ -349,6 +460,11 @@ private:
     Class(GC* gc, String* name, Class* base, Map* fields, Map* methods);
 };
 
+/**
+ * @brief An instance of a Zeta class, allocated on the GC heap.
+ *
+ * Create one with VM::new_instance().
+ */
 // 32 Bytes
 class Instance : public Object {
 public:
@@ -356,10 +472,15 @@ public:
     friend class VM;
     friend class Object;
 
+    /// Returns the class of this instance.
     const Class* cls() const { return cls_; }
+    /// Returns the map that holds the fields and their current values.
     const Map* fields() const { return fields_; }
 
+    /// Returns the value of field @p field_name, or std::nullopt when it does not exist.
     std::optional<Value> get_field(String* field_name) const { return fields_->get(field_name); }
+    /// Sets field @p field_name.
+    /// @note May trigger a garbage collection.
     void set_field(String* field_name, const Value& value) { fields_->set(field_name, value); }
 
 private:
@@ -369,6 +490,12 @@ private:
     Instance(GC* gc, Class* cls);
 };
 
+/**
+ * @brief Iteration state of a for-in loop over an Array or a Map.
+ *
+ * Iterator objects are created and driven by the VM; Zeta code only sees them as instance
+ * values.
+ */
 // 32 Bytes
 class Iterator : public Object {
 public:
@@ -406,7 +533,12 @@ private:
     }
 };
 
-// normal immutable string object, allocated on heap, managed by GC 
+/**
+ * @brief A heap-allocated, immutable string object, managed by the GC.
+ *
+ * StrObj is used for strings created at runtime (VM::new_str_obj()); it is semantically a
+ * String, and can be turned into an interned String with VM::intern_string(StrObj*).
+ */
 // 32 Bytes
 class StrObj : public Object {
 public:
@@ -415,7 +547,9 @@ public:
     friend class Object;
     friend class Value;
 
+    /// Returns the characters of the string; always null terminated.
     const char* data() const { return static_cast<char*>(data_->data()); }
+    /// Returns the length in bytes, excluding the terminating null character.
     uint32_t length() const { return length_; }
 
 private:
@@ -426,32 +560,99 @@ private:
     StrObj(GC* gc, std::string_view str1, std::string_view str2);
 };
 
-// NOTE: 它的实例代表一个类型, 有宿主向 VM 注册, VM 管理实例.
-// a NativeClass instance represents a type of host-owned data that can be wrapped in a UserData object.
+/**
+ * @brief A host-defined type whose instances are wrapped in UserData values.
+ *
+ * A NativeClass describes one host type: it creates and destroys the host payload and
+ * implements field and method access on its behalf. Register it with
+ * VM::register_native_class(), which hands ownership of the NativeClass to the VM.
+ */
 class NativeClass {
 public:
+    /**
+     * @brief Constructs a native type.
+     * @param name Name of the type; it is also the global symbol visible from Zeta code.
+     * @param vm VM that owns this type; it must not be null.
+     */
     explicit NativeClass(const std::string& name, VM* vm) : name_(name), vm_(vm) {
         assert(vm != nullptr);
     }
     virtual ~NativeClass() = default;
 
-    // NOTE: 下面两个函数内不可调用任何 vm API, 包括创建对象, 函数调用等.
+    /**
+     * @brief Creates the host payload of a new adopted instance.
+     *
+     * Called by the VM when Zeta code constructs a value of this type, i.e. through
+     * VM::new_instance() or a direct call on a NativeClass value. The returned pointer is
+     * stored in a freshly allocated UserData whose lifetime is then managed by the GC.
+     *
+     * @param args Constructor arguments in declaration order, or nullptr when @p argc is 0.
+     *        The array is only valid for the duration of the call.
+     * @param argc Number of constructor arguments.
+     * @return Pointer to the new host payload, or nullptr to signal failure.
+     * @note No VM API, including object creation and function calls, may be invoked inside
+     *       this function.
+     */
     virtual void* create(const Value* args, int argc) = 0;
+
+    /**
+     * @brief Destroys a host payload previously returned by create().
+     *
+     * Called by the GC once the adopted UserData that wraps @p instance becomes unreachable.
+     *
+     * @param instance Host payload to destroy, exactly the pointer returned by create().
+     * @note No VM API, including object creation and function calls, may be invoked inside
+     *       this function.
+     */
     virtual void destroy(void* instance) = 0;
 
-    // Read field: push the result onto the current frame operand stack.
+    /**
+     * @brief Reads a field of a host payload.
+     *
+     * Invoked by the VM when Zeta code reads @p field_name from a UserData of this type.
+     *
+     * @param instance Host payload the access applies to.
+     * @param field_name Interned name of the field.
+     * @note The field value must be pushed onto the operand stack of the current frame with
+     *       VM::push(); the VM pops it as the result of the read.
+     */
     virtual void get_field(void* instance, String* field_name) = 0;
 
-    // Write field: value is passed by parameter.
+    /**
+     * @brief Writes a field of a host payload.
+     *
+     * Invoked by the VM when Zeta code assigns @p field_name on a UserData of this type.
+     *
+     * @param instance Host payload the access applies to.
+     * @param field_name Interned name of the field.
+     * @param value New value of the field; it is passed by parameter, so nothing has to be
+     *        pushed or popped from the operand stack.
+     */
     virtual void set_field(void* instance, String* field_name, const Value& value) = 0;
 
-    // Invoke method: VM has already set up an independent native frame whose
-    // locals are [this(UserData), arg0, ...]; argc counts only the arguments, excluding `this`.
-    // Implementation must push exactly one return value.
-    // Special protocol methods (_equals, _iter, _next) will be invoked by VM when the corresponding operator is used on the UserData object.
-    // _init is treated as a normal method.
+    /**
+     * @brief Invokes a method of a host payload.
+     *
+     * Invoked by the VM when Zeta code, or VM::call_method(), calls @p method_name on a
+     * UserData of this type. The VM has already set up an independent native frame whose
+     * locals are [this(UserData), arg0, ...], so VM::get_local() / VM::set_local() and the
+     * operand stack of that frame can be used.
+     *
+     * @param instance Host payload the method is called on.
+     * @param method_name Interned name of the method.
+     * @param argc Number of arguments, excluding `this`; get_local(0) is the receiver and
+     *        get_local(1..argc) are the arguments.
+     * @note Exactly one return value must be pushed before returning, even for a method that
+     *       produces nothing (push Value::kNull in that case).
+     * @note The special protocol methods _equals, _iter and _next are invoked by the VM when
+     *       the corresponding operator is applied to the UserData; _init is treated as a
+     *       normal method.
+     * @note The argument count must be validated inside the body; report a mismatch through
+     *       VM::report_error().
+     */
     virtual void call_method(void* instance, String* method_name, int argc) = 0;
 
+    /// Returns the name of the type.
     const std::string& name() const { return name_; }
 
 protected:
@@ -459,20 +660,33 @@ protected:
     VM* vm_;
 };
 
-// UserData is a wrapper for host-owned data, itself managed by GC.
-// borrowed: `data` 的生命周期由宿主管理, GC 不会销毁它.
-// adopted:  由 NativeClass::create() 创建, `data` 的生命周期由 GC 管理, 不可达时调用 NativeClass::destroy().
+/**
+ * @brief A wrapper around host-owned data; the wrapper itself is managed by the GC.
+ *
+ * The payload is either:
+ *  - borrowed: owned by the host, never destroyed by the GC; create one with
+ *    VM::borrow_user_data();
+ *  - adopted: created by NativeClass::create(), owned by the GC, and destroyed through
+ *    NativeClass::destroy() once the wrapper becomes unreachable; create one with
+ *    VM::new_instance() on a NativeClass value.
+ */
 class UserData : public Object {
 public:
     friend class GC;
 
+    /// Reads field @p field_name; the result is pushed onto the current frame's stack.
     void get_field(String* field_name) { type_->get_field(data_, field_name); }
+    /// Writes field @p field_name.
     void set_field(String* field_name, const Value& value) { type_->set_field(data_, field_name, value); }
+    /// Calls method @p method_name on the payload; @p argc excludes the receiver.
     void call_method(String* method_name, int argc) { type_->call_method(data_, method_name, argc); }
     
+    /// Returns the host payload.
     void* data() const { return data_; }
+    /// Returns the type that describes the payload.
     NativeClass* native_class() const { return type_; }
 
+    /// Whether the payload is adopted, i.e. owned by the GC rather than by the host.
     bool is_adopted() const { return index_ >= 0; } 
 
 private:
@@ -593,7 +807,8 @@ inline Value::operator bool() const  {
     return false;
 }
 
-// NOTE: 指针类型和 string_view 需要注意生命周期和潜在的 GC 时机, 避免悬空. 不要长期保存.
+// NOTE: Pay attention to the lifetime of the pointer types and of string_view, and to the
+// GC points they may cross, to avoid dangling references. Do not keep them around.
 template<typename T>
 inline std::optional<T> Value::as() const {
     if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {

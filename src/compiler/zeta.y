@@ -330,12 +330,16 @@ std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp
                 auto* right_lit = static_cast<Zeta::AST::LiteralExp*>(binary_exp->right.get());
 
                 if(binary_exp->op == Zeta::AST::BinaryExp::Op::And){
-                    // NOTE: 与运行时短路求值一致 (见 Translator::visit(BinaryExp)):
-                    // 左操作数为假则结果为左操作数, 否则为右操作数. 结果不一定是 Bool.
+                    // NOTE: Consistent with the runtime short-circuit evaluation (see
+                    // Translator::visit(BinaryExp)): when the left operand is false the result
+                    // is the left operand, otherwise it is the right operand. The result is
+                    // not necessarily a Bool.
                     return boolean(left_lit) ? std::move(binary_exp->right) : std::move(binary_exp->left);
                 }
                 if(binary_exp->op == Zeta::AST::BinaryExp::Op::Or){
-                    // NOTE: 与运行时短路求值一致: 左操作数为真则结果为左操作数, 否则为右操作数. 结果不一定是 Bool.
+                    // NOTE: Consistent with the runtime short-circuit evaluation: when the left
+                    // operand is true the result is the left operand, otherwise it is the right
+                    // operand. The result is not necessarily a Bool.
                     return boolean(left_lit) ? std::move(binary_exp->left) : std::move(binary_exp->right);
                 }
                 if(binary_exp->op == Zeta::AST::BinaryExp::Op::Is){

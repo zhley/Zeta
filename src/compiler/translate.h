@@ -15,7 +15,7 @@
 namespace Zeta {
 
 // TODO: 加入闭包上值支持
-// 局部作用域
+// Local scope management.
 class ScopeManager {
 public:
     struct Scope{

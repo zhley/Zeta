@@ -15,7 +15,8 @@
 #include "vm/gc.h"
 #include "vm/value.h"
 
-// NOTE: VM 不会校验编译模块的合法性, 假设所有输入的模块都是合法的, 任何不合预期的模块输入都使用断言终止
+// NOTE: The VM does not validate the modules it is given: every input module is assumed to
+// be well formed, and any unexpected module input terminates through an assertion.
 
 /*
 TODO: 
@@ -86,19 +87,28 @@ VM::~VM() {
 }
 
 /*
-同一个 VM 实例每个模块只会被加载一次, 所有模块共享运行时状态.
+Within one VM instance every module is loaded only once, and all modules share the runtime
+state.
 
-VM 可以显式加载多个模块, 在显式加载模块时会自动加载imports列表中未被加载的模块,
-同时会处理模块内的外部符号重定位, 这个重定位只会依赖显式写在imports列表中的模块, 
-也就是外部符号只会在imports列表中的模块中定义的全局符号中找.
-比如模块A导入模块B, 模块B导入模块C, 模块A中只能使用模块B中的全局符号.
+A VM may explicitly load several modules; loading one automatically loads the modules of its
+imports list that are not loaded yet, and also performs the relocation of the module's
+external symbols. This relocation only depends on the modules explicitly listed in imports,
+i.e. an external symbol is looked up only among the globals defined by the modules in the
+imports list.
+For example, if module A imports module B and module B imports module C, module A can only
+use the globals of module B.
 
-动态模块加载先不做, 如果最后有外部符号未处理直接报错.
+Dynamic module loading is intentionally not supported yet: any external symbol left
+unresolved is reported as an error.
 
-对于未指定模块名的外部符号, 按照导入的顺序查找. 如果有多个模块都定义了该符号, 则使用第一个模块中的定义, 不建议开发者依赖这一特性, 这种情况应该使用别名来避免.
+An external symbol without a module name is resolved in import order. If several modules
+define the symbol, the definition of the first one is used; relying on this behaviour is
+discouraged, such a case should be disambiguated with an alias.
 */
 
-// NOTE: import 应该写模块名而非路径 比如 import "/lib/zeta/math" 而不是 import "/lib/zeta/math.zt". 导入时会优先找 "lib/zeta/math.ztc", 再找 "lib/zeta/math.zt", 如果写的是"math.zt", 会找"math.zt.zt"
+// NOTE: import should give a module name rather than a path, e.g. import "/lib/zeta/math"
+// instead of import "/lib/zeta/math.zt". Resolution looks for "lib/zeta/math.ztc" first and
+// then for "lib/zeta/math.zt"; writing "math.zt" makes it look for "math.zt.zt".
 
 bool VM::load_module(const Module* module) {
     return import_module(module);
@@ -131,8 +141,10 @@ int VM::register_native_class(std::unique_ptr<NativeClass> native_type) {
     return index;
 }
 
-// NOTE: 在当前帧上压入一个元素, 这可能会超出当前帧原定容量, 此时会自动扩展栈顶.
-// 在没有外部干预的情况下, 函数栈帧都是一次性分配好的, 外部调用了 push() 才可能出现帧容量大于localCount + max_stack_size 的情况.
+// NOTE: Pushes an element onto the current frame; this may exceed the capacity the frame
+// originally reserved, in which case the stack top is extended automatically.
+// Without external intervention every frame is allocated in one go, so a frame can only grow
+// beyond local_count + max_stack_size after the host has called push().
 Value* VM::push(Value val) {
     Value* ret = cur_frame_->top++;
     if (cur_frame_->top > stack_.top) {
@@ -148,19 +160,22 @@ Value* VM::push(Value val) {
     return ret;
 }
 
-// NOTE: pop 过头会破坏栈结构, 调用方有责任保证安全性.
+// NOTE: Over-popping breaks the stack structure; the caller is responsible for keeping it
+// safe.
 Value VM::pop() {
     assert(cur_frame_->top > cur_frame_->base);
     return *(--cur_frame_->top);
 } 
 
-// NOTE: 同样, pop 过头会破坏栈结构, 调用方有责任保证 count 不超过当前栈内元素个数.
+// NOTE: Likewise, over-popping breaks the stack structure; the caller must ensure that count
+// does not exceed the number of elements on the stack.
 void VM::pop(int count) {
     assert(cur_frame_->top - cur_frame_->base >= count);
     cur_frame_->top -= count;
 }
 
-// NOTE: offset <= -1. 修改不属于自己的元素是未定义行为, 也就是 offset 不能过小
+// NOTE: offset <= -1. Modifying an element that does not belong to the caller is undefined
+// behaviour, i.e. offset must not be too small.
 Value* VM::peek(int offset) {
     assert(offset <= -1 && cur_frame_->top + offset >= cur_frame_->base);
     return cur_frame_->top + offset;
@@ -209,6 +224,7 @@ void VM::set_global(uint32_t index, Value val) {
     global_[index] = val;
 }
 
+// TODO: 要保证参数出栈, 无论正确与否, 不要破坏栈结构
 void VM::call(int argc) {
     Value func_val = pop();
     if(func_val.type == Value::Type::Function) {

@@ -197,33 +197,38 @@ private:
 
 /*
 
-分代回收策略:
-新生代:
-    采用复制算法, 分Eden区和Survivor区. 对象在Eden区创建, Survivor区存放活下来的对象, 分两个半区, 只有一个半区存放对象.
-    Minor GC时, 将Eden区和Survivor半区中存活的对象复制到空闲Survivor半区.
-老年代:
-    采用标记-压缩式算法.
+Generational collection strategy:
+Young generation:
+    Uses a copying collector split into an Eden area and a Survivor area. Objects are created
+    in Eden; the Survivor area holds the objects that survived and is split into two halves,
+    only one of which holds objects at a time. A minor GC copies the objects still alive in
+    Eden and in the active Survivor half into the idle Survivor half.
+Old generation:
+    Uses a mark-compact collector.
 
-堆区 8 字节对齐
+The heap is 8-byte aligned.
 
-堆区结构:
+Heap layout:
 +------------------------+----------------+----------------+--------------------+
 |         eden           |     from(to)   |     to(from)   |        old         |
 +------------------------+----------------+----------------+--------------------+
 
-备注:
- - C++ 侧缓存的 Object* / T*:
-   任何可能触发 GC 的操作 (分配、Array::add、Map::rehash 等) 都可能使缓存指针失效.
-   跨越这类操作时, 必须 lock()/unlock() 包住, 或不缓存裸指针、改为缓存根上的 Value* 并在 GC 后重读.
-   例如:
+Remarks:
+ - Object* / T* cached on the C++ side:
+   Any operation that may trigger a GC (allocation, Array::add, Map::rehash, ...) can
+   invalidate cached pointers. When such an operation is crossed, it must be bracketed with
+   lock()/unlock(), or bare pointers must not be cached at all: cache the Value* held by the
+   root instead and re-read it after the collection.
+   For example:
        Array* arr = POP();
        ......
-       arr->add(POP());   // 内部可能 GC, arr 可能已移动
-       PUSH(arr->size);   // 未定义行为
- - Object 子类的成员函数(包括构造函数): 凡是体内可能触发 GC 且之后仍会使用 this 的,
-   必须在第一次可能 GC 之前加锁, 并持有到对 this 的最后一次使用.
- - offset 为 0 的地方是 eden 区, 所以 forward 字段可以用 0 来表示无效.
- - 针对 64 位架构设计, 32 位能否正常运行存疑.
+       arr->add(POP());   // may GC internally, arr may have moved
+       PUSH(arr->size);   // undefined behaviour
+ - Member functions of Object subclasses (constructors included): whenever the body may
+   trigger a GC and `this` is still used afterwards, the lock must be taken before the first
+   possible GC and held until the last use of `this`.
+ - Offset 0 is the eden area, so the forward field can use 0 to mean "invalid".
+ - Designed for 64-bit architectures; whether 32-bit works is doubtful.
 */
 
 // fixed configuration

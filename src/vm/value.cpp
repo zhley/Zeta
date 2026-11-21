@@ -10,7 +10,9 @@ namespace Zeta {
 const Value Value::kNull = Value(Value::Type::Null, 0);
 const Value Value::kError = Value(Value::Type::Error, 0);
 
-// NOTE: Object 的这些子类的成员函数(包括构造函数), 凡是内部可能触发 GC 的, 都必须在第一行加上 GCLockGuard lock(gc); 避免 this 失效.
+// NOTE: Every member function (constructors included) of these Object subclasses that may
+// trigger a GC internally must open with `GCLockGuard lock(gc);`, otherwise `this` may be
+// invalidated.
 
 // TODO: 公开 API 需注明是否可能触发 GC.
 
