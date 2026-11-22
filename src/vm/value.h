@@ -30,6 +30,7 @@ struct Value;
 class VM;
 
 /// Signature of a function callable from Zeta code.
+/// Report errors by throwing RuntimeException; the VM will catch it.
 using NativeFunction = void(*)(VM* vm, int argc);
 
 // TODO: 标出哪些操作会触发 GC.
@@ -52,7 +53,6 @@ using NativeFunction = void(*)(VM* vm, int argc);
 struct Value {
     /// The null value.
     static const Value kNull;
-    static const Value kError;
 
     // NOTE: The type tag and the payload correspond one to one; 0x00 - 0x0F are non-GC
     // values, 0x10 and above are GC objects (see is_object()).
@@ -599,9 +599,10 @@ public:
      * @param args Constructor arguments in declaration order, or nullptr when @p argc is 0.
      *        The array is only valid for the duration of the call.
      * @param argc Number of constructor arguments.
-     * @return Pointer to the new host payload, or nullptr to signal failure.
+     * @return Pointer to the new host payload; it must not be null.
      * @note No VM API, including object creation and function calls, may be invoked inside
      *       this function.
+     * @note Report failures by throwing RuntimeException.
      */
     virtual void* create(const Value* args, int argc) = 0;
 
@@ -613,8 +614,9 @@ public:
      * @param instance Host payload to destroy, exactly the pointer returned by create().
      * @note No VM API, including object creation and function calls, may be invoked inside
      *       this function.
+     * @note Must not throw.
      */
-    virtual void destroy(void* instance) = 0;
+    virtual void destroy(void* instance) noexcept = 0;
 
     /**
      * @brief Reads a field of a host payload.
@@ -625,6 +627,7 @@ public:
      * @param field_name Interned name of the field.
      * @note The field value must be pushed onto the operand stack of the current frame with
      *       VM::push(); the VM pops it as the result of the read.
+     * @note Report failures by throwing RuntimeException.
      */
     virtual void get_field(void* instance, String* field_name) = 0;
 
@@ -637,6 +640,7 @@ public:
      * @param field_name Interned name of the field.
      * @param value New value of the field; it is passed by parameter, so nothing has to be
      *        pushed or popped from the operand stack.
+     * @note Report failures by throwing RuntimeException.
      */
     virtual void set_field(void* instance, String* field_name, const Value& value) = 0;
 
@@ -657,8 +661,8 @@ public:
      * @note The special protocol methods _equals, _iter and _next are invoked by the VM when
      *       the corresponding operator is applied to the UserData; _init is treated as a
      *       normal method.
-     * @note The argument count must be validated inside the body; report a mismatch through
-     *       VM::report_error().
+     * @note The argument count must be validated inside the body; report a mismatch by
+     *       throwing RuntimeException.
      */
     virtual void call_method(void* instance, String* method_name, int argc) = 0;
 

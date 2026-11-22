@@ -20,7 +20,7 @@ GC::GC(VM* vm) : vm_(vm), remembered_set_(512) {
     heap_size_ = vm->config_.init_heap_size * 1024;
     heap_ = std::malloc(heap_size_);
     if (!heap_) {
-        throw VMException(VMException::Type::OutOfMemory);
+        throw FatalException(FatalException::Type::OutOfMemory);
         return;
     }
     heap_end_ = static_cast<char*>(heap_) + heap_size_;
@@ -100,7 +100,7 @@ UserData* GC::adopt(NativeClass* type, const Value* args, int argc) {
     assert(type != nullptr);
     UserData* ud = allocate<UserData>();
     void* data = type->create(args, argc);
-    if (!data) return nullptr; // TODO: 改成抛异常的版本后可以删掉.
+    assert(data != nullptr);
     ud->type_ = type;
     ud->data_ = data;
     ud->index_ = adopted_user_data_.add(data, type);
@@ -174,7 +174,7 @@ Object* GC::allocate_in_old(int size) {
             if(cur_old_ptr_ > (char*)old_end_) {
                 cur_old_ptr_ = (char*)cur_old_ptr_ - size;
                 if(!grow_heap(size * (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE) / ZETA_GC_OLD_SCALE)) {
-                    throw VMException(VMException::Type::HeapLimitExceeded);
+                    throw FatalException(FatalException::Type::HeapLimitExceeded);
                     return nullptr;
                 }
                 ptr = cur_old_ptr_;
@@ -208,7 +208,7 @@ bool GC::grow_heap(int min_size) {
     new_size = ALIGN8(new_size);
     // all survivors are in old generation.
     void* new_heap = std::malloc(new_size);
-    if (!new_heap) throw VMException(VMException::Type::OutOfMemory);
+    if (!new_heap) throw FatalException(FatalException::Type::OutOfMemory);
     int new_young_size = ALIGN8(new_size * ZETA_GC_YOUNG_SCALE / (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE));
     char* new_old_start = (char*)new_heap + new_young_size;
     int offset = (char*)new_old_start - (char*)old_start_;
@@ -440,7 +440,7 @@ void GC::full_gc(){
         int min_size = ALIGN8(total_size * (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE) / ZETA_GC_OLD_SCALE);
         bool unlimited = (max_heap_size_ == -1);
         if(!unlimited && heap_size_ >= max_heap_size_) {
-            throw VMException(VMException::Type::HeapLimitExceeded);
+            throw FatalException(FatalException::Type::HeapLimitExceeded);
             return;
         }
         int new_size = heap_size_ * 2;
@@ -451,12 +451,12 @@ void GC::full_gc(){
             new_size = max_heap_size_;
         }
         if(new_size < heap_size_ + min_size) {
-            throw VMException(VMException::Type::HeapLimitExceeded);
+            throw FatalException(FatalException::Type::HeapLimitExceeded);
             return;
         }
         void* new_heap = std::malloc(new_size);
         if (!new_heap) {
-            throw VMException(VMException::Type::OutOfMemory);
+            throw FatalException(FatalException::Type::OutOfMemory);
         }
         int new_young_size = ALIGN8(new_size * ZETA_GC_YOUNG_SCALE / (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE));
         int new_half_survivor_size = ALIGN8(new_young_size * ZETA_GC_SURVIVOR_SCALE / (ZETA_GC_EDEN_SCALE + ZETA_GC_SURVIVOR_SCALE) / 2);

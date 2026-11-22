@@ -24,6 +24,7 @@
 namespace Zeta {
 
 struct Module;
+class RuntimeException;
 
 /**
  * @brief A stack-based bytecode virtual machine.
@@ -36,7 +37,7 @@ struct Module;
  * @note Any operation that allocates VM objects or runs bytecode may trigger a garbage
  *       collection, which can move objects and invalidate `Object*` / `T*` pointers
  *       cached in host code.
- * @note Fatal conditions the VM cannot recover from are reported by throwing VMException.
+ * @note Fatal conditions the VM cannot recover from are reported by throwing FatalException.
  */
 class VM {
 public:
@@ -82,7 +83,6 @@ public:
         /// Error category.
         enum class Type {
             // VM errors.
-            Internal,   ///< Internal VM failure, e.g. corrupted bytecode.
             Module,     ///< Module loading, linking or resolution failure.
             Host,       ///< The host violated a documented interop contract.
 
@@ -108,7 +108,6 @@ public:
         /// Returns the human readable name of @p type.
         static const char* type_name(Type type) {
             switch (type) {
-                case Type::Internal:   return "Internal";
                 case Type::Module:     return "Module";
                 case Type::Host:       return "Host";
                 case Type::Type:       return "Type";
@@ -149,7 +148,7 @@ public:
      * @param config Runtime configuration; all sizes are expressed in KiB.
      * @param handler Error callback, invoked for every error reported afterwards;
      *        defaults to default_error_handler, which prints to stdout.
-     * @throws VMException with Type::OutOfMemory if the operand stack or the heap
+     * @throws FatalException with Type::OutOfMemory if the operand stack or the heap
      *         cannot be allocated.
      */
     VM(Config config = {ZETA_DEFAULT_STACK_SIZE, ZETA_DEFAULT_INIT_HEAP_SIZE, ZETA_DEFAULT_MAX_HEAP_SIZE, {}}, ErrorHandler handler = default_error_handler);
@@ -266,7 +265,7 @@ public:
      * @param val Value to push.
      * @return Pointer to the slot holding the pushed value; it can be used to overwrite
      *         the value in place and stays valid until the slot is popped.
-     * @throws VMException with Type::StackOverflow when the stack runs out of space.
+     * @throws FatalException with Type::StackOverflow when the stack runs out of space.
      */
     Value* push(Value val);
 
@@ -326,7 +325,7 @@ public:
      * @brief Reads a global variable by index.
      * @param index Global index.
      * @return The value of the global; if the index is out of range an error is reported
-     *         and Value::kError is returned.
+     *         and an error value is returned.
      */
     Value get_global(uint32_t index);
 
@@ -347,7 +346,7 @@ public:
      *
      * @param argc Number of arguments.
      * @note If the call fails (the value is not a function, or argc does not match its
-     *       arity), an error is reported and Value::kError is pushed instead of a return
+     *       arity), an error is reported and an error value is pushed instead of a return
      *       value; the argument slots are not guaranteed to be popped in that case.
      * @note Runs bytecode and may therefore trigger a garbage collection.
      */
@@ -363,7 +362,7 @@ public:
      * @param method_name Method name; it is interned.
      * @param argc Number of arguments, excluding the receiver.
      * @note If the top of the stack is neither an Instance nor a UserData, or the method is
-     *       not found, an error is reported and Value::kError is pushed instead.
+     *       not found, an error is reported and an error value is pushed instead.
      * @note Runs bytecode and may therefore trigger a garbage collection.
      */
     void call_method(const std::string& method_name, int argc);
@@ -387,7 +386,7 @@ public:
      *
      * @param argc Number of arguments passed to the constructor.
      * @note If the top of the stack is neither a Class nor a NativeClass, an error is
-     *       reported and Value::kError is pushed.
+     *       reported and an error value is pushed.
      * @note May trigger a garbage collection.
      */
     void new_instance(int argc);
@@ -428,7 +427,7 @@ public:
      * @param data Host pointer; it must not be null, stays owned by the host, and is never
      *        destroyed by the GC.
      * @note If the popped value is not a NativeClass, an error is reported and
-     *       Value::kError is pushed.
+     *       an error value is pushed.
      * @note May trigger a garbage collection.
      */
     void borrow_user_data(void* data);
@@ -450,27 +449,6 @@ public:
      *        an error.
      */
     void pop_temp_root(Value* val);
-
-    /**
-     * @brief Reports an error through the current error handler.
-     *
-     * The location of the error is taken from the innermost bytecode frame, so an error
-     * raised by a native function is attributed to its Zeta caller.
-     *
-     * @param message Error description.
-     * @param type Error category.
-     */
-    void report_error(const std::string& message, Error::Type type) {
-        StackFrame* frame = cur_frame_;
-        assert(stack_frames_.size() > 0);
-        while (frame > stack_frames_.data() && !frame->routine) --frame;
-        if (frame->routine) {
-            uint32_t line = get_line(frame->routine, frame->ip - 1);
-            error_handler_({type, frame->routine->module_name, line, message});
-        } else {
-            error_handler_({type, "<MainFrame>", 0, message});
-        }
-    }
 
     /**
      * @brief Interns @p str and returns the corresponding immutable String.
@@ -539,6 +517,20 @@ private:
     void push_frame(Routine* routine);
     void push_native_frame(uint32_t local_count);
     void pop_frame();
+
+    void report_error(const std::string& message, Error::Type type) {
+        StackFrame* frame = cur_frame_;
+        assert(stack_frames_.size() > 0);
+        while (frame > stack_frames_.data() && !frame->routine) --frame;
+        if (frame->routine) {
+            uint32_t line = get_line(frame->routine, frame->ip - 1);
+            error_handler_({type, frame->routine->module_name, line, message});
+        } else {
+            error_handler_({type, "<MainFrame>", 0, message});
+        }
+    }
+
+    void unwind_runtime_error(const RuntimeException& error, size_t depth, Value* top);
 
     static void default_error_handler(const Error& error) {
         if (error.is_vm_error()) {
@@ -667,18 +659,29 @@ private:
 };
 
 /**
+ * @brief Base class of every exception the VM throws.
+ */
+class VMException : public std::exception {
+public:
+    virtual ~VMException() = default;
+};
+
+/**
  * @brief A fatal error that the VM itself cannot recover from.
  *
  * Thrown when the operand or call stack overflows, when the heap exceeds the configured
- * maximum size, or when memory allocation fails. Host code that drives the VM should catch
- * it around the entry points that run bytecode or allocate objects if you want to prevent 
- * the entire program from crashing. Once it is thrown the state of the VM is no longer 
- * usable and the instance should be discarded.
+ * maximum size, when memory allocation fails, or when the bytecode is corrupted. It is
+ * never caught by the VM: it unwinds all the way to the host. Host code that drives the VM
+ * should catch it around the entry points that run bytecode or allocate objects if you want
+ * to prevent the entire program from crashing. Once it is thrown the state of the VM is no
+ * longer usable and the instance should be discarded.
  *
- * @note Recoverable errors are not thrown as exceptions: they are delivered to the error
- *       handler registered on the VM (see VM::set_error_handler()).
+ * @note Errors the VM recovers from are never thrown to the host: either they are delivered
+ *       to the error handler registered on the VM (see VM::set_error_handler()), or, when
+ *       raised by executed code, they travel as RuntimeException and are converted into
+ *       such a report before the API call returns.
  */
-class VMException : public std::exception {
+class FatalException : public VMException {
 public:
     /**
      * @brief Category of a fatal error.
@@ -693,19 +696,18 @@ public:
      * @brief Constructs an exception for the given error category.
      * @param type Category of the error.
      */
-    explicit VMException(Type type) : type_(type) {}
+    explicit FatalException(Type type) : type_(type) {}
 
     /**
      * @brief Returns a human readable description of the error.
-     * @return Null terminated description string; it stays valid for the lifetime of the
-     *         exception object.
+     * @return Null terminated static description string.
      */
     const char* what() const noexcept override {
         switch(type_) {
-            case Type::StackOverflow:       return "VMException: Stack overflow";
-            case Type::HeapLimitExceeded:   return "VMException: Heap limit exceeded";
-            case Type::OutOfMemory:         return "VMException: Out of memory";
-            default:                        return "VMException: Unknown error";
+            case Type::StackOverflow:     return "Fatal: Stack overflow";
+            case Type::HeapLimitExceeded: return "Fatal: Heap limit exceeded";
+            case Type::OutOfMemory:       return "Fatal: Out of memory";
+            default:                      return "Fatal: Unknown error";
         }
     }
 
@@ -717,6 +719,37 @@ public:
 
 private:
     Type type_;
+};
+
+/**
+ * @brief An error raised by executing Zeta code or a host function.
+ *
+ * Only execute(), i.e. the bytecode interpreter, and host functions invoked by it may throw
+ * this exception; the API entry points (call, call_method, new_instance) catch it, report it
+ * through the error handler, restore the stack and produce an error value as the result.
+ * It never reaches the host.
+ *
+ * @note The category is always a runtime one (Error::Type::Type and above).
+ */
+class RuntimeException : public VMException {
+public:
+    /**
+     * @brief Constructs a runtime exception.
+     * @param type Error category; must be a runtime category.
+     * @param message Error description.
+     */
+    RuntimeException(VM::Error::Type type, std::string message)
+        : type_(type), message_(std::move(message)) {
+        assert(type >= VM::Error::Type::Type);
+    }
+
+    VM::Error::Type type() const { return type_; }
+
+    const std::string& msg() const { return message_; }
+
+private:
+    VM::Error::Type type_; ///< Category of this error.
+    std::string message_;  ///< Error description.
 };
 
 }
