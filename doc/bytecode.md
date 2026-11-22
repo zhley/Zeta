@@ -62,7 +62,7 @@ foo(a, b, c, d):
 | **Print** | `0x04` | `print(val)` | 弹出 `val`，打印到标准输出。StrObj 打印内容，对象打印 `<array>`/`<map>` 等标签。**返回 `null`**。 |
 | **Println** | `0x05` | `println(val)` | 同 `print`，但在末尾追加换行符。 |
 | **Input** | `0x06` | `input()` | 从标准输入读取字符串，压入 `StrObj`。 |
-| **Error** | `0x07` | `error(code)` | 弹出 `code`(Int)，压入错误码为 `code` 的 `Error` 类型值。 |
+| **Error** | `0x07` | `error(code)` | 弹出 `code`(String)，压入错误码为 `code` 的 `Error` 类型值。 |
 | **Check** | `0x08` | `check(val)` | 弹出 `val`，若为 `Error` 类型压入 `false`，否则压入 `true`。 |
 | **Intern** | `0x09` | `intern(strObj)` | 弹出 `StrObj`，将其驻留为 `String` 并压栈。用于后续作为 Map 键访问。 |
 | **Type** | `0x0A` | `type(val)` | 弹出 `val`，压入其类型名称字符串（`"null"`/`"int"`/`"float"`/`"bool"`/`"string"` 等）。 |

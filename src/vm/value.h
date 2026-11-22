@@ -52,7 +52,6 @@ using NativeFunction = void(*)(VM* vm, int argc);
 struct Value {
     /// The null value.
     static const Value kNull;
-    /// The error sentinel, produced when a VM operation fails.
     static const Value kError;
 
     // NOTE: The type tag and the payload correspond one to one; 0x00 - 0x0F are non-GC
@@ -66,7 +65,7 @@ struct Value {
         Function,
         NativeFunc,
         NativeClass,
-        Error, // flag for error, error_v is error code // TODO: 可以将一个只包含小写字母和下划线的长度不超过 13 的字符串映射到 64 位空间, 作为一种可读错误码.
+        Error,
         Array = 0x10,
         Map,
         Class,
@@ -83,7 +82,7 @@ struct Value {
         Routine* func_v;
         NativeFunction native_func_v;
         NativeClass* native_class_v;
-        uint64_t error_v;
+        String* error_v;
         Array* array_v;
         Map* map_v;
         Class* class_v;
@@ -111,8 +110,15 @@ struct Value {
     explicit Value(Iterator* iter) : type(Type::Iterator), iterator_v(iter) {}
     explicit Value(StrObj* str_obj) : type(Type::StrObj), str_obj_v(str_obj) {}
     explicit Value(UserData* user_data) : type(Type::UserData), user_data_v(user_data) {}
-    /// Builds an arbitrary (tag, payload) pair without any check; for VM internals.
-    Value(Type t, uint64_t v) : type(t), val(v) {}
+
+    /// Builds an error value carrying @p error_code, which must be an interned string so
+    /// that equal codes compare equal.
+    static Value make_error(String* error_code) {
+        Value val;
+        val.type = Type::Error;
+        val.error_v = error_code;
+        return val;
+    }
 
     /// Strict equality: both the tag and the payload must match.
     bool operator==(const Value& other) const {
@@ -363,6 +369,10 @@ private:
     Array(GC* gc, uint32_t size);
 };
 
+// TODO: 目前 Map 只能用驻留字符串查找, 不符合 Zeta 语义层面不区分两种字符串的要求; 
+// intern 内置方法删掉; 
+// Map 对所有的 key 一律驻留, 如果产生大量随机字符串插入 Map 会导致驻留表膨胀.
+
 /**
  * @brief A hash map from interned String keys to Values, allocated on the GC heap.
  *
@@ -509,27 +519,27 @@ private:
 
     explicit Iterator(GC* gc, Object* container);
 
-    Value next() {
-        if(container_->type_ == Object::Type::Array){
+    Value next(Value end) {
+        if (container_->type_ == Object::Type::Array) {
             Array* arr = static_cast<Array*>(container_);
-            if(index_ < arr->size_){
+            if (index_ < arr->size_) {
                 return arr->get(index_++);
             } else {
-                return Value::kError;
+                return end;
             }
-        } else if(container_->type_ == Object::Type::Map){
+        } else if (container_->type_ == Object::Type::Map) {
             Map* map = static_cast<Map*>(container_);
-            while(index_ < map->capacity_){
+            while (index_ < map->capacity_) {
                 Map::Entry* entries = (Map::Entry*)(map->data_->data());
-                if(entries[index_].key != Map::kEmpty && entries[index_].key != Map::kDeleted){
+                if (entries[index_].key != Map::kEmpty && entries[index_].key != Map::kDeleted) {
                     return Value(entries[index_++].key);
                 }
                 index_++;
             }
-            return Value::kError;
+            return end;
         }
         assert(false);
-        return Value::kError;
+        return end;
     }
 };
 

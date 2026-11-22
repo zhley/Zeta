@@ -30,7 +30,7 @@ fn main() {
 
     // iterator is semantically an instance; error is its own type
     assert(type(iter([1])) == "Instance");
-    assert(type(error(1)) == "Error");
+    assert(type(error("TypeError")) == "Error");
 
     // type names are interned strings: `is` identity holds
     var t = type(1);

@@ -63,6 +63,8 @@ void print_value(const Value& val) {
 
 VM::StringTable VM::string_table_;
 
+const Value Value::kError = Value::make_error(VM::intern_string("TypeError"));
+
 VM::VM(Config config, ErrorHandler handler) : config_(config), error_handler_(handler) {
     stack_.base = static_cast<Value*>(std::malloc(config.stack_size * 1024));
     stack_.capacity = config.stack_size * 1024 / sizeof(Value);
@@ -733,6 +735,7 @@ std::pair<std::filesystem::path, bool> VM::search_module_file(const std::string&
     return {};
 }
 
+// TODO: 里面的错误可以改成直接抛异常, 外层来捕获, 然后 report_error, 然后恢复栈帧. 原生函数的错误也约定通过抛异常来报告而不是在函数体内 report_error, report_error 函数可以不公开.
 // TODO: 部分 if 分支可能需要调整顺序以优化性能.
 void VM::execute() {
     int init_depth = stack_frames_.size();
@@ -1756,7 +1759,7 @@ void VM::execute() {
                         Value iter_val = POP();
                         if(iter_val.type == Value::Type::Iterator) {
                             Iterator* iter = iter_val.iterator_v;
-                            Value next_val = iter->next();
+                            Value next_val = iter->next(Value::make_error(ZETA_STRING("End")));
                             PUSH(next_val);
                         } else if (iter_val.type == Value::Type::Instance) {
                             Instance* instance = iter_val.instance_v;
@@ -1816,9 +1819,13 @@ void VM::execute() {
                         break;
                     }
                     case Builtin::Error: {
-                        Value code = POP(); 
-                        assert(code.type == Value::Type::Int);
-                        PUSH(Value(Value::Type::Error, code.int_v));
+                        Value code = POP();
+                        if(!code.is_string()) {
+                            report_error(std::format("Error: expects a String value, got {}", type_name(code)->data()), Error::Type::Type);
+                            push(Value::kError);
+                            return;
+                        }
+                        PUSH(Value::make_error(code.type == Value::Type::String ? code.string_v : intern_string(code.str_obj_v)));
                         break;
                     }
                     case Builtin::Check: {

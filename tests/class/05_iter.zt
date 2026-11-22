@@ -25,7 +25,7 @@ class RangeIter {
 
     fn _next() {
         if (this.current >= this.end) {
-            return error(0);
+            return error("End");
         }
         var val = this.current;
         this.current = this.current + 1;

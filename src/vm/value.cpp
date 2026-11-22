@@ -7,8 +7,7 @@
 
 namespace Zeta {
 
-const Value Value::kNull = Value(Value::Type::Null, 0);
-const Value Value::kError = Value(Value::Type::Error, 0);
+const Value Value::kNull = Value();
 
 // NOTE: Every member function (constructors included) of these Object subclasses that may
 // trigger a GC internally must open with `GCLockGuard lock(gc);`, otherwise `this` may be
