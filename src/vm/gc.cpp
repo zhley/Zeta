@@ -100,10 +100,7 @@ UserData* GC::adopt(NativeClass* type, const Value* args, int argc) {
     assert(type != nullptr);
     UserData* ud = allocate<UserData>();
     void* data = type->create(args, argc);
-    if (!data) {
-        vm_->report_error("Adopt: NativeClass::create() failed", VM::Error::Type::Host);
-        return nullptr;
-    }
+    if (!data) return nullptr; // TODO: 改成抛异常的版本后可以删掉.
     ud->type_ = type;
     ud->data_ = data;
     ud->index_ = adopted_user_data_.add(data, type);

@@ -520,15 +520,17 @@ bool VM::import_module_impl(const Module* module) {
         auto& proto = module->protos[i];
         auto& routine = routines_[module_info.proto_base_index + i];
         for(const auto& const_val : proto->constants) {
-            GCLockGuard lock(gc_.get());
+            gc_->lock();
             routine->constants.push_back(make_value(make_value, const_val));
+            gc_->unlock();
         }
     }
 
     for(const auto& [sym_name, sym] : module->global_syms) {
         uint32_t index = global_.size();
-        GCLockGuard lock(gc_.get());
+        gc_->lock();
         global_.push_back(make_value(make_value, sym.init_value));
+        gc_->unlock();
         module_info.symbol_map[sym_name] = {sym.is_mutable, index};
         for(const auto& pos : sym.relocations) {
             uint32_t routine_index = module_info.get_routine_index(pos.proto_index);
@@ -882,7 +884,6 @@ void VM::execute() {
                         break;
                     }
                 } else if(a.is_string() && b.is_string()) {
-                    GCLockGuard lock(gc_.get());
                     StrObj* str = gc_->allocate<StrObj>(gc_.get(), *a.as<std::string_view>(), *b.as<std::string_view>());
                     PUSH(Value(str));
                     break;
@@ -1369,6 +1370,7 @@ void VM::execute() {
                             if(arg_count != routine->arity - 1) {
                                 report_error(std::format("Call: constructor of class \"{}\" expects {} arguments, but {} were provided", cls->name_->data_, routine->arity - 1, arg_count), Error::Type::Type);
                                 push(Value::kError);
+                                gc_->unlock();
                                 return;
                             }
                             push_frame(routine);
@@ -1390,9 +1392,9 @@ void VM::execute() {
                             PUSH(ret_val);
                         } else {
                             assert(false);
-                            gc_->unlock();
                             report_error(std::format("Call: constructor of class \"{}\" is not a Function value, got {}", cls->name_->data(), type_name(constructor_val)->data()), Error::Type::Type);
                             push(Value::kError);
+                            gc_->unlock();
                             return;
                         }
                     } else {
@@ -1404,6 +1406,7 @@ void VM::execute() {
                     UserData* ud = gc_->adopt(native_cls, cur_frame_->top - arg_count, arg_count);
                     cur_frame_->top -= arg_count;
                     if(!ud) {
+                        report_error(std::format("Call: failed to adopt native class \"{}\"", native_cls->name()), Error::Type::Host);
                         push(Value::kError);
                         return;
                     }
@@ -1514,14 +1517,12 @@ void VM::execute() {
                             PUSH(Value(static_cast<int64_t>(obj_val.array_v->size_)));
                             break;
                         } else if (method_name == ZETA_STRING("add")) {
-                            GCLockGuard lock(gc_.get());
                             if(arg_count != 1) {
                                 report_error(std::format("CallMethod: method \"add\" expects 1 argument, but {} were provided", arg_count), Error::Type::Type);
                                 push(Value::kError);
                                 return;
                             }
-                            Value value_to_add = POP();
-                            obj_val.array_v->add(value_to_add);
+                            obj_val.array_v->add(POP());
                             PUSH(Value::kNull);
                             break;
                         } else {
@@ -1677,7 +1678,6 @@ void VM::execute() {
                 break;
             }
             case Opcode::IndexSet: {
-                GCLockGuard lock(gc_.get());
                 Value value = POP();
                 Value index = POP();
                 Value obj_val = POP();

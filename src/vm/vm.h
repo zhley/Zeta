@@ -586,7 +586,6 @@ private:
             X(true) \
             X(false) \
             X(null) \
-            X(TypeError) \
             X(End)
         #define ZETA_X1(name) String(#name),
         #define ZETA_X2(name) IDX_##name,

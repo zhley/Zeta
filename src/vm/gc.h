@@ -347,18 +347,4 @@ private:
     void for_each_root(F&& f);
 };
 
-class GCLockGuard {
-public:
-    explicit GCLockGuard(GC* gc) : gc_(gc) {
-        gc->lock();
-    }
-    ~GCLockGuard() noexcept(false) {
-        // must ensure that there is no GCLockGuard object on any stack unwinding path of any exception, otherwise it may crash with double exceptions
-        gc_->unlock();
-    }
-
-private:
-    GC* gc_;
-};
-
 }
