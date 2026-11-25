@@ -18,8 +18,8 @@
 #define ZETA_DEFAULT_STACK_SIZE 1024
 /// Default initial heap size, in KiB.
 #define ZETA_DEFAULT_INIT_HEAP_SIZE 1024
-/// Default maximum heap size, in KiB; -1 means unlimited.
-#define ZETA_DEFAULT_MAX_HEAP_SIZE -1
+/// Default maximum heap size, in KiB: 32 GiB, the largest heap the GC can address.
+#define ZETA_DEFAULT_MAX_HEAP_SIZE (32 * 1024 * 1024)
 
 namespace Zeta {
 
@@ -45,12 +45,14 @@ public:
 
     /**
      * @brief Runtime configuration of a VM.
+     *
+     * Every size must be positive, and init_heap_size must not exceed max_heap_size.
      */
-    struct Config{
-        int stack_size;                               ///< Operand stack size, in KiB.
-        int init_heap_size;                           ///< Initial heap size, in KiB.
-        int max_heap_size;                            ///< Maximum heap size, in KiB; -1 means unlimited.
-        std::vector<std::string> module_search_paths; ///< Directories searched when resolving module files.
+    struct Config {
+        int stack_size = ZETA_DEFAULT_STACK_SIZE;           ///< Operand stack size, in KiB.
+        int init_heap_size = ZETA_DEFAULT_INIT_HEAP_SIZE;   ///< Initial heap size, in KiB.
+        int max_heap_size = ZETA_DEFAULT_MAX_HEAP_SIZE;     ///< Maximum heap size, in KiB; at most ZETA_DEFAULT_MAX_HEAP_SIZE.
+        std::vector<std::string> module_search_paths;       ///< Directories searched when resolving module files.
     };
 
     // Raw representation of the operand stack area.
@@ -146,12 +148,14 @@ public:
     /**
      * @brief Constructs a VM instance.
      * @param config Runtime configuration; all sizes are expressed in KiB.
-     * @param handler Error callback, invoked for every error reported afterwards;
-     *        defaults to default_error_handler, which prints to stdout.
+     * @param handler Error callback, invoked for every error reported afterwards.
      * @throws FatalException with Type::OutOfMemory if the operand stack or the heap
      *         cannot be allocated.
      */
-    VM(Config config = {ZETA_DEFAULT_STACK_SIZE, ZETA_DEFAULT_INIT_HEAP_SIZE, ZETA_DEFAULT_MAX_HEAP_SIZE, {}}, ErrorHandler handler = default_error_handler);
+    VM(const Config& config, ErrorHandler handler);
+
+    /// Constructs a VM with the default configuration and default_error_handler.
+    VM() : VM(Config{}, default_error_handler) {}
 
     /// Destroys the VM, releasing the operand stack and all GC-managed memory.
     ~VM();

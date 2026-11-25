@@ -201,8 +201,6 @@ struct Routine{
     Class* owner_class = nullptr; ///< The class this method is defined in, nullptr for plain functions.
 };
 
-// TODO: 删掉多余友元, 只保留 VM, GC.
-
 // TODO: using String_ = const String*;
 /**
  * @brief An immutable, interned string.
@@ -216,8 +214,6 @@ struct Routine{
 class String {
 public:
     friend class VM;
-    friend class Map;
-    friend class Value;
 
     /// Returns the characters of the string; always null terminated.
     const char* data() const { return data_; }
@@ -252,16 +248,13 @@ private:
  * pointer stored in a Value of a GC type points at an Object, and a garbage collection may
  * move it, so such pointers must not be cached across allocations.
  */
-// 16 Bytes
+// 8 Bytes
 class Object {
 public:
     friend class GC;
-    friend class VM;
-    friend class Iterator;
-    friend class Value;
 
     enum class Type : uint8_t {
-        Block, // 16 bytes head + (size - 16) bytes data
+        Block, // 16-byte header, followed by size() payload bytes
         Array,
         Map,
         Class,
@@ -275,34 +268,25 @@ public:
     Type type() const { return type_; }
 
 protected:
-    // head (16 bytes)
-    Type type_;
-    uint8_t age_;
-    struct {
-        uint64_t forward: 63;
-        bool marked : 1;
-    } gc_word_; // for GC
-
     Object(Type t) : type_(t) {}
-    int size() const;
 
-    template<typename F>
-    requires std::is_invocable_v<F, Object**>
-    void trace(F&& f);
+private:
+    // header (8 bytes)
+    Type type_;
+    // for GC
+    uint8_t age_;
+    bool marked_;
+    uint8_t reserved_;
+    // Heap offset of the object after a copy, in 8-byte units; 0 if it was
+    // not moved. 8-byte units allow addressing a heap of up to 32 GiB.
+    uint32_t forward_; 
 };
 
 // Block can only be allocated by GC::allocate_block().
-// (24 + size) Bytes
+// (16 + size) Bytes
 class Block : public Object {
 public:
     friend class GC;
-    friend class VM;
-    friend class Array;
-    friend class Map;
-    friend class StrObj;
-    friend class Iterator;
-    friend class Object;
-    friend class Value;
 
     enum class ElemType : uint8_t {
         Array,
@@ -310,11 +294,13 @@ public:
         StrObj
     };
 
+    ElemType elem_type() const { return elem_type_; }
+    uint32_t size() const { return size_; }
+    void* data() { return static_cast<void*>(this + 1); } // 8 bytes alignment
+
 private:
     ElemType elem_type_;
     uint32_t size_; // size of the valid data, exclude the size of the Block instance itself.
-
-    void* data() { return static_cast<void*>(this + 1); } // 8 bytes alignment
     
     Block() = delete;
     Block(uint32_t size, ElemType elem_type) : Object(Type::Block), size_(size), elem_type_(elem_type) {}
@@ -325,14 +311,10 @@ private:
  *
  * Create one with VM::new_array().
  */
-// 40 Bytes
+// 32 Bytes
 class Array : public Object {
 public:
     friend class GC;
-    friend class VM;
-    friend class Iterator;
-    friend class Object;
-    friend class Value;
 
     /// Returns the number of elements.
     uint32_t size() const { return size_; }
@@ -378,21 +360,20 @@ private:
  *
  * Create one with VM::new_map().
  */
-// 48 Bytes
+// 40 Bytes
 class Map : public Object {
 public:
     friend class GC;
-    friend class VM;
     friend class Iterator;
-    friend class Object;
-    friend class Value;
-    friend class Instance;
 
     /// One key/value slot; keys are always interned strings.
     struct Entry {
         String* key;
         Value value;
     };
+
+    /// Returns the number of entries.
+    uint32_t size() const { return size_; }
 
     /// Inserts @p value under @p key, replacing any previous binding.
     /// @note May trigger a garbage collection
@@ -420,12 +401,12 @@ public:
 
     /// Hash function applied to keys.
     static uint32_t hash(const String* str) {
-        return str->hash_;
+        return str->hash();
     }
     /// Key equality; interning makes the pointer comparison sufficient in practice.
     static bool equal(const String* a, const String* b) {
         // String interning ensures that the second path is generally not triggered
-        return a == b || (a->length_ == b->length_ && std::memcmp(a->data_, b->data_, a->length_) == 0); 
+        return a == b || (a->length() == b->length() && std::memcmp(a->data(), b->data(), a->length()) == 0); 
     }
 
 private:
@@ -446,20 +427,20 @@ private:
 /**
  * @brief A Zeta class object, allocated on the GC heap.
  */
-// 48 Bytes
+// 40 Bytes
 class Class : public Object {
 public:
     friend class GC;
     friend class VM;
-    friend class Object;
-    friend class Instance;
 
     /// Returns the name of the class.
     String* name() const { return name_; }
     /// Returns the base class, or nullptr for a root class.
     Class* base() const { return base_; }
-    /// Looks up a method defined directly in this class; base classes are not searched.
-    std::optional<Value> get_method(String* method_name) const { return methods_->get(method_name); }
+    /// Returns the map of the fields declared by this class, with their default values.
+    const Map* fields() const { return fields_; }
+    /// Return the map of the methods declared by this class.
+    const Map* methods() const { return methods_; }
 
 private:
     String* name_;
@@ -475,12 +456,10 @@ private:
  *
  * Create one with VM::new_instance().
  */
-// 32 Bytes
+// 24 Bytes
 class Instance : public Object {
 public:
     friend class GC;
-    friend class VM;
-    friend class Object;
 
     /// Returns the class of this instance.
     const Class* cls() const { return cls_; }
@@ -506,28 +485,20 @@ private:
  * Iterator objects are created and driven by the VM; Zeta code only sees them as instance
  * values.
  */
-// 32 Bytes
+// 24 Bytes
 class Iterator : public Object {
 public:
     friend class GC;
-    friend class VM;
-    friend class Object;
-
-private:
-    Object* container_; // array or map;
-    int index_;
-
-    explicit Iterator(GC* gc, Object* container);
 
     Value next(Value end) {
-        if (container_->type_ == Object::Type::Array) {
+        if (container_->type() == Object::Type::Array) {
             Array* arr = static_cast<Array*>(container_);
-            if (index_ < arr->size_) {
+            if (index_ < arr->size()) {
                 return arr->get(index_++);
             } else {
                 return end;
             }
-        } else if (container_->type_ == Object::Type::Map) {
+        } else if (container_->type() == Object::Type::Map) {
             Map* map = static_cast<Map*>(container_);
             while (index_ < map->capacity_) {
                 Map::Entry* entries = (Map::Entry*)(map->data_->data());
@@ -541,6 +512,12 @@ private:
         assert(false);
         return end;
     }
+
+private:
+    Object* container_; // array or map;
+    int index_;
+
+    explicit Iterator(GC* gc, Object* container);
 };
 
 /**
@@ -549,13 +526,10 @@ private:
  * StrObj is used for strings created at runtime (VM::new_str_obj()); it is semantically a
  * String, and can be turned into an interned String with VM::intern_string(StrObj*).
  */
-// 32 Bytes
+// 24 Bytes
 class StrObj : public Object {
 public:
     friend class GC;
-    friend class VM;
-    friend class Object;
-    friend class Value;
 
     /// Returns the characters of the string; always null terminated.
     const char* data() const { return static_cast<char*>(data_->data()); }
@@ -711,92 +685,6 @@ private:
     UserData(void* data, NativeClass* type) : Object(Object::Type::UserData), data_(data), type_(type), index_(-1) {}
     UserData() : Object(Object::Type::UserData) {}
 };
-
-inline int Object::size() const {
-    switch (type_) {
-        case Object::Type::Block:       return static_cast<const Block*>(this)->size_ + sizeof(Block);
-        case Object::Type::Array:       return sizeof(Array);
-        case Object::Type::Map:         return sizeof(Map);
-        case Object::Type::Class:       return sizeof(Class);
-        case Object::Type::Instance:    return sizeof(Instance);
-        case Object::Type::Iterator:    return sizeof(Iterator);
-        case Object::Type::StrObj:      return sizeof(StrObj);
-        case Object::Type::UserData:    return sizeof(UserData);
-    }
-    return 0;
-}
-
-// nullptr should not be traced.
-template<typename F>
-requires std::is_invocable_v<F, Object**>
-inline void Object::trace(F&& f) {
-    switch (type_) {
-        case Object::Type::Block: {
-            Block* blk = static_cast<Block*>(this);
-            switch (blk->elem_type_) {
-                case Block::ElemType::Array: {
-                    Value* elem = (Value*)(blk->data());
-                    uint32_t capacity = (blk->size_) / sizeof(Value);
-                    for(uint32_t i = 0; i < capacity; i++){
-                        if(elem[i].is_object()){
-                            f(&elem[i].object_v);
-                        }
-                    }
-                    break;
-                }
-                case Block::ElemType::Map: {
-                    Map::Entry* entries = (Map::Entry*)(blk->data());
-                    uint32_t capacity = (blk->size_) / sizeof(Map::Entry);
-                    for(uint32_t i = 0; i < capacity; i++){
-                        if(entries[i].key != Map::kEmpty && entries[i].key != Map::kDeleted && entries[i].value.is_object()){
-                            f(&entries[i].value.object_v);
-                        }
-                    }
-                    break;
-                }
-                case Block::ElemType::StrObj: break; // StrObj does not contain any Object*
-                default: assert(false); break;
-            }
-            break;
-        }
-        case Object::Type::Array: {
-            Array* arr = static_cast<Array*>(this);
-            f((Object**)(&(arr->data_)));
-            break;
-        }
-        case Object::Type::Map: {
-            Map* map = static_cast<Map*>(this);
-            f((Object**)(&(map->data_)));
-            break;
-        }
-        case Object::Type::Class: {
-            Class* cls = static_cast<Class*>(this);
-            if(cls->base_) {
-                f((Object**)(&cls->base_));
-            }
-            f((Object**)(&(cls->fields_)));
-            f((Object**)(&(cls->methods_)));
-            break;
-        }
-        case Object::Type::Instance: {
-            Instance* instance = static_cast<Instance*>(this);
-            f((Object**)(&(instance->cls_)));
-            f((Object**)(&(instance->fields_)));
-            break;
-        }
-        case Object::Type::Iterator: {
-            Iterator* iter = static_cast<Iterator*>(this);
-            f(&(iter->container_));
-            break;
-        }
-        case Object::Type::StrObj: {
-            StrObj* str_obj = static_cast<StrObj*>(this);
-            f((Object**)(&(str_obj->data_)));
-            break;
-        }
-        case Object::Type::UserData: break;
-    }
-}
 
 inline Value::operator bool() const  {
     switch (type) {

@@ -19,9 +19,9 @@ enum class Action {
 
 // VM startup parameters, corresponding to Zeta::VM::Config
 struct RuntimeConfig {
-    int stack_size = ZETA_DEFAULT_STACK_SIZE;       // KiB
+    int stack_size = ZETA_DEFAULT_STACK_SIZE;         // KiB
     int init_heap_size = ZETA_DEFAULT_INIT_HEAP_SIZE; // KiB
-    int max_heap_size = ZETA_DEFAULT_MAX_HEAP_SIZE;   // KiB, -1 means unlimited
+    int max_heap_size = ZETA_DEFAULT_MAX_HEAP_SIZE;   // KiB
     std::vector<std::string> module_search_paths;
 };
 
@@ -45,10 +45,9 @@ void print_usage(const char* program) {
         << "                      and -d/--dump)\n"
         << "\n"
         << "VM startup parameters (only affect -r/--run):\n"
-        << "  -s, --stack-size <KiB>            set the VM stack size (default: 1024)\n"
-        << "  -i, --init-heap-size <KiB>        set the initial heap size (default: 1024)\n"
-        << "  -m, --max-heap-size <KiB>         set the max heap size, -1 means unlimited\n"
-        << "                                    (default: -1)\n"
+        << "  -s, --stack-size <KiB>            set the VM stack size (default: " << ZETA_DEFAULT_STACK_SIZE << ")\n"
+        << "  -i, --init-heap-size <KiB>        set the initial heap size (default: " << ZETA_DEFAULT_INIT_HEAP_SIZE << ")\n"
+        << "  -m, --max-heap-size <KiB>         set the max heap size (default: " << ZETA_DEFAULT_MAX_HEAP_SIZE << ")\n"
         << "  -p, --module-search-path <path>   add a module search path, can be given\n"
         << "                                    multiple times (default: none)\n";
 }
@@ -61,11 +60,20 @@ std::string replace_extension(const std::string& path, const std::string& new_ex
     return path.substr(0, dot) + new_ext;
 }
 
-bool parse_int(const std::string& opt, const std::string& value, int& out) {
+// Parses a strictly positive integer; every size option rejects 0 and negative values.
+bool parse_positive_int(const std::string& opt, const std::string& value, int& out) {
     try {
         size_t pos = 0;
         out = std::stoi(value, &pos);
-        return pos == value.size();
+        if (pos != value.size()) {
+            std::cerr << "Option " << opt << " requires an integer value, got: " << value << std::endl;
+            return false;
+        }
+        if (out <= 0) {
+            std::cerr << "Option " << opt << " requires a positive value, got: " << value << std::endl;
+            return false;
+        }
+        return true;
     } catch (...) {
         std::cerr << "Option " << opt << " requires an integer value, got: " << value << std::endl;
         return false;
@@ -88,16 +96,25 @@ int compile_source(const std::string& src_path, const std::string& out_path) {
 }
 
 int run_module(const std::unique_ptr<Zeta::Module>& module, const RuntimeConfig& config) {
+    if (config.max_heap_size > ZETA_DEFAULT_MAX_HEAP_SIZE) {
+        std::cerr << "Option --max-heap-size must not exceed " << ZETA_DEFAULT_MAX_HEAP_SIZE << " KiB" << std::endl;
+        return 1;
+    }
+    if (config.init_heap_size > config.max_heap_size) {
+        std::cerr << "Option --init-heap-size must not exceed --max-heap-size" << std::endl;
+        return 1;
+    }
+
     bool runtime_error_occurred = false;
-    Zeta::VM vm(Zeta::VM::Config{config.stack_size, config.init_heap_size, config.max_heap_size, config.module_search_paths});
-    vm.set_error_handler([&runtime_error_occurred](const Zeta::VM::Error& error) {
+    Zeta::VM::ErrorHandler handler = [&runtime_error_occurred](const Zeta::VM::Error& error) {
         if (error.is_vm_error()) {
             std::cerr << std::format("[VM][{} Error]: {}\n", Zeta::VM::Error::type_name(error.type), error.message);
         } else {
             std::cerr << std::format("[RT][{} Error][line {} in {}]: {}\n", Zeta::VM::Error::type_name(error.type), error.line, error.module_name, error.message);
         }
         runtime_error_occurred = true;
-    });
+    };
+    Zeta::VM vm(Zeta::VM::Config{config.stack_size, config.init_heap_size, config.max_heap_size, config.module_search_paths}, handler);
     if (!vm.load_module(module.get())) {
         return 1;
     }
@@ -187,22 +204,22 @@ int main(int argc, char* argv[]) {
             output_path = argv[++i];
         } else if (arg == "-s" || arg == "--stack-size") {
             if (i + 1 >= argc) {
-                std::cerr << "Option " << arg << " requires an integer value (KiB)" << std::endl;
+                std::cerr << "Option " << arg << " requires a positive integer value (KiB)" << std::endl;
                 return 1;
             }
-            if (!parse_int(arg, argv[++i], runtime_config.stack_size)) return 1;
+            if (!parse_positive_int(arg, argv[++i], runtime_config.stack_size)) return 1;
         } else if (arg == "-i" || arg == "--init-heap-size") {
             if (i + 1 >= argc) {
-                std::cerr << "Option " << arg << " requires an integer value (KiB)" << std::endl;
+                std::cerr << "Option " << arg << " requires a positive integer value (KiB)" << std::endl;
                 return 1;
             }
-            if (!parse_int(arg, argv[++i], runtime_config.init_heap_size)) return 1;
+            if (!parse_positive_int(arg, argv[++i], runtime_config.init_heap_size)) return 1;
         } else if (arg == "-m" || arg == "--max-heap-size") {
             if (i + 1 >= argc) {
-                std::cerr << "Option " << arg << " requires an integer value (KiB)" << std::endl;
+                std::cerr << "Option " << arg << " requires a positive integer value (KiB)" << std::endl;
                 return 1;
             }
-            if (!parse_int(arg, argv[++i], runtime_config.max_heap_size)) return 1;
+            if (!parse_positive_int(arg, argv[++i], runtime_config.max_heap_size)) return 1;
         } else if (arg == "-p" || arg == "--module-search-path") {
             if (i + 1 >= argc) {
                 std::cerr << "Option " << arg << " requires a path" << std::endl;

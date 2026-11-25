@@ -25,6 +25,7 @@ todolist:
 - 支持闭包
 - 支持序列化, export 注解
 - 支持 JIT
+- 支持动态加载类和函数等元数据, 比如 function(str), str 是动态源码字符串, Routine 改为由 GC 管理
 */
 
 // TODO: 写一个静态分析器, 专门检查 C++ 代码中是否有变量在可能触发 GC 的过程之后使用了未更新的 VM 堆上指针.
@@ -67,7 +68,11 @@ Value make_error_value(VM::Error::Type type) {
 
 VM::StringTable VM::string_table_;
 
-VM::VM(Config config, ErrorHandler handler) : config_(config), error_handler_(handler) {
+VM::VM(const Config& config, ErrorHandler handler) : config_(config), error_handler_(handler) {
+    assert(config.stack_size > 0);
+    assert(config.init_heap_size > 0);
+    assert(config.max_heap_size > 0 && config.max_heap_size <= ZETA_DEFAULT_MAX_HEAP_SIZE);
+    assert(config.init_heap_size <= config.max_heap_size);
     stack_.base = static_cast<Value*>(std::malloc(config.stack_size * 1024));
     stack_.capacity = config.stack_size * 1024 / sizeof(Value);
     stack_.top = stack_.base;
@@ -268,7 +273,7 @@ void VM::call_method(String* method_name, int argc) {
         Value obj_val = pop();
         if(obj_val.type == Value::Type::Instance) {
             Instance* inst = obj_val.instance_v;
-            Class* cls = inst->cls_;
+            const Class* cls = inst->cls();
             while(cls) {
                 auto method_val_opt = cls->methods_->get(method_name);
                 if(method_val_opt.has_value()) {
@@ -300,7 +305,7 @@ void VM::call_method(String* method_name, int argc) {
                 }
                 cls = cls->base_;
             }
-            throw RuntimeException(Error::Type::Name, std::format("[api]call_method: method \"{}\" not found in class \"{}\" or its ancestors", method_name->data_, inst->cls_->name_->data()));
+            throw RuntimeException(Error::Type::Name, std::format("[api]call_method: method \"{}\" not found in class \"{}\" or its ancestors", method_name->data_, inst->cls()->name()->data()));
         } else if(obj_val.type == Value::Type::UserData) {
             UserData* ud = obj_val.user_data_v;
             push_native_frame(argc + 1);
@@ -1074,7 +1079,7 @@ void VM::execute() {
                     }
                     case Value::Type::Instance: {
                         Instance* a_inst = a.instance_v;
-                        auto equals_method_opt = a_inst->cls_->methods_->get(ZETA_STRING("_equals"));
+                        auto equals_method_opt = a_inst->cls()->methods()->get(ZETA_STRING("_equals"));
                         if(!equals_method_opt.has_value()) {
                             PUSH(Value(false));
                         } else {
@@ -1083,7 +1088,7 @@ void VM::execute() {
                             CALL_METHOD_EXE(equals_method_val, a, 1);
                             Value ret = POP();
                             if (ret.type != Value::Type::Bool) {
-                                throw RuntimeException(Error::Type::Type, std::format("[op]Eq: _equals of class \"{}\" must return a Bool, got {}", a_inst->cls_->name_->data(), type_name(ret)->data()));
+                                throw RuntimeException(Error::Type::Type, std::format("[op]Eq: _equals of class \"{}\" must return a Bool, got {}", a_inst->cls()->name()->data(), type_name(ret)->data()));
                             }
                             PUSH(ret);
                         }
@@ -1162,7 +1167,7 @@ void VM::execute() {
                     }
                     case Value::Type::Instance: {
                         Instance* a_inst = a.instance_v;
-                        auto equals_method_opt = a_inst->cls_->methods_->get(ZETA_STRING("_equals"));
+                        auto equals_method_opt = a_inst->cls()->methods()->get(ZETA_STRING("_equals"));
                         if(!equals_method_opt.has_value()) {
                             PUSH(Value(true));
                         } else {
@@ -1171,7 +1176,7 @@ void VM::execute() {
                             CALL_METHOD_EXE(equals_method_val, a, 1);
                             Value ret = POP();
                             if (ret.type != Value::Type::Bool) {
-                                throw RuntimeException(Error::Type::Type, std::format("[op]Neq: _equals of class \"{}\" must return a Bool, got {}", a_inst->cls_->name_->data(), type_name(ret)->data()));
+                                throw RuntimeException(Error::Type::Type, std::format("[op]Neq: _equals of class \"{}\" must return a Bool, got {}", a_inst->cls()->name()->data(), type_name(ret)->data()));
                             }
                             PUSH(Value(!ret.bool_v));
                         }
@@ -1374,9 +1379,9 @@ void VM::execute() {
                 String* field_name = name_val.string_v;
                 if(obj_val.type == Value::Type::Instance) {
                     Instance* instance = obj_val.instance_v;
-                    auto field_val_opt = instance->fields_->get(field_name);
+                    auto field_val_opt = instance->fields()->get(field_name);
                     if(!field_val_opt.has_value()) {
-                        throw RuntimeException(Error::Type::Name, std::format("[op]GetField: field \"{}\" not found in instance of class \"{}\"", field_name->data_, instance->cls_->name_->data_));
+                        throw RuntimeException(Error::Type::Name, std::format("[op]GetField: field \"{}\" not found in instance of class \"{}\"", field_name->data_, instance->cls()->name()->data()));
                     }
                     PUSH(field_val_opt.value());
                 } else if(obj_val.type == Value::Type::UserData) {
@@ -1398,7 +1403,7 @@ void VM::execute() {
                 String* field_name = name_val.string_v;
                 if(obj_val.type == Value::Type::Instance) {
                     Instance* instance = obj_val.instance_v;
-                    instance->fields_->set(field_name, field_val);
+                    instance->set_field(field_name, field_val);
                 } else if(obj_val.type == Value::Type::UserData) {
                     UserData* ud = obj_val.user_data_v;
                     ud->set_field(field_name, field_val);
@@ -1443,7 +1448,7 @@ void VM::execute() {
                             if(arg_count != 0) {
                                 throw RuntimeException(Error::Type::Type, std::format("[op]CallMethod: method \"size\" expects 0 arguments, but {} were provided", arg_count));
                             }
-                            PUSH(Value(static_cast<int64_t>(obj_val.array_v->size_)));
+                            PUSH(Value(static_cast<int64_t>(obj_val.array_v->size())));
                             break;
                         } else if (method_name == ZETA_STRING("add")) {
                             if(arg_count != 1) {
@@ -1461,7 +1466,7 @@ void VM::execute() {
                             if(arg_count != 0) {
                                 throw RuntimeException(Error::Type::Type, std::format("[op]CallMethod: method \"size\" expects 0 arguments, but {} were provided", arg_count));
                             }
-                            PUSH(Value(static_cast<int64_t>(obj_val.map_v->size_)));
+                            PUSH(Value(static_cast<int64_t>(obj_val.map_v->size())));
                             break;
                         } else {
                             throw RuntimeException(Error::Type::Name, std::format("[op]CallMethod: map does not have method \"{}\"", method_name->data_));
@@ -1469,7 +1474,7 @@ void VM::execute() {
                     }
                     case Value::Type::Instance: {
                         Instance* instance = obj_val.instance_v;
-                        Class* cls = instance->cls_;
+                        const Class* cls = instance->cls();
                         std::optional<Value> method_val_opt;
                         while(cls) {
                             method_val_opt = cls->methods_->get(method_name);
@@ -1479,7 +1484,7 @@ void VM::execute() {
                             cls = cls->base_;
                         }
                         if(!method_val_opt.has_value()) {
-                            throw RuntimeException(Error::Type::Name, std::format("[op]CallMethod: method \"{}\" not found in class \"{}\" or its superclasses", method_name->data_, instance->cls_->name_->data_));
+                            throw RuntimeException(Error::Type::Name, std::format("[op]CallMethod: method \"{}\" not found in class \"{}\" or its superclasses", method_name->data_, instance->cls()->name()->data()));
                         }
                         Value method_val = *method_val_opt;
                         CALL_METHOD(method_val, obj_val, arg_count);
@@ -1541,7 +1546,7 @@ void VM::execute() {
                     super_class = super_class->base_;
                 }
                 if(!method_val_opt.has_value()) {
-                    throw RuntimeException(Error::Type::Name, std::format("[op]SuperCall: method \"{}\" not found in superclass of class \"{}\"", method_name->data_, instance->cls_->name_->data_));
+                    throw RuntimeException(Error::Type::Name, std::format("[op]SuperCall: method \"{}\" not found in superclass of class \"{}\"", method_name->data_, instance->cls()->name()->data()));
                 }
                 Value method_val = *method_val_opt;
                 CALL_METHOD(method_val, obj_val, arg_count);
@@ -1556,8 +1561,8 @@ void VM::execute() {
                         throw RuntimeException(Error::Type::Type, std::format("[op]IndexGet: array index must be an Int, got {}", type_name(index)->data()));
                     }
                     int64_t idx = index.int_v;
-                    if(idx < 0 || idx >= arr->size_) {
-                        throw RuntimeException(Error::Type::Bounds, std::format("[op]IndexGet: array index {} out of bounds [0, {})", idx, arr->size_));
+                    if(idx < 0 || idx >= arr->size()) {
+                        throw RuntimeException(Error::Type::Bounds, std::format("[op]IndexGet: array index {} out of bounds [0, {})", idx, arr->size()));
                     }
                     PUSH(arr->get(idx));
                 } else if(obj_val.type == Value::Type::Map) {
@@ -1590,8 +1595,8 @@ void VM::execute() {
                         throw RuntimeException(Error::Type::Type, std::format("[op]IndexSet: array index must be an Int, got {}", type_name(index)->data()));
                     }
                     int64_t idx = index.int_v;
-                    if(idx < 0 || idx >= arr->size_) {
-                        throw RuntimeException(Error::Type::Bounds, std::format("[op]IndexSet: array index {} out of bounds [0, {})", idx, arr->size_));
+                    if(idx < 0 || idx >= arr->size()) {
+                        throw RuntimeException(Error::Type::Bounds, std::format("[op]IndexSet: array index {} out of bounds [0, {})", idx, arr->size()));
                     }
                     arr->set(idx, value);
                 } else if(obj_val.type == Value::Type::Map) {
@@ -1633,9 +1638,9 @@ void VM::execute() {
                             PUSH(Value(iter));
                         } else if (obj_val.type == Value::Type::Instance) {
                             Instance* instance = obj_val.instance_v;
-                            auto iter_method_opt = instance->cls_->methods_->get(ZETA_STRING("_iter"));
+                            auto iter_method_opt = instance->cls()->methods()->get(ZETA_STRING("_iter"));
                             if(!iter_method_opt.has_value()) {
-                                throw RuntimeException(Error::Type::Name, std::format("[builtin]iter: class \"{}\" does not have an _iter method with 0 arguments", instance->cls_->name_->data_));
+                                throw RuntimeException(Error::Type::Name, std::format("[builtin]iter: class \"{}\" does not have an _iter method with 0 arguments", instance->cls()->name()->data()));
                             }
                             Value iter_method_val = *iter_method_opt;
                             CALL_METHOD(iter_method_val, obj_val, 0);
@@ -1654,9 +1659,9 @@ void VM::execute() {
                             PUSH(next_val);
                         } else if (iter_val.type == Value::Type::Instance) {
                             Instance* instance = iter_val.instance_v;
-                            auto next_method_opt = instance->cls_->methods_->get(ZETA_STRING("_next"));
+                            auto next_method_opt = instance->cls()->methods()->get(ZETA_STRING("_next"));
                             if(!next_method_opt.has_value()) {
-                                throw RuntimeException(Error::Type::Name, std::format("[builtin]next: class \"{}\" does not have a _next method with 0 arguments", instance->cls_->name_->data_));
+                                throw RuntimeException(Error::Type::Name, std::format("[builtin]next: class \"{}\" does not have a _next method with 0 arguments", instance->cls()->name()->data()));
                             }
                             Value next_method_val = *next_method_opt;
                             CALL_METHOD(next_method_val, iter_val, 0);
@@ -1707,10 +1712,13 @@ void VM::execute() {
                     }
                     case Builtin::Error: {
                         Value code = POP();
-                        if(!code.is_string()) {
+                        if (code.type == Value::Type::String) {
+                            PUSH(Value::make_error(code.string_v));
+                        } else if (code.type == Value::Type::StrObj) {
+                            PUSH(Value::make_error(intern_string(code.str_obj_v)));
+                        } else {
                             throw RuntimeException(Error::Type::Type, std::format("[builtin]error: expects a String value, got {}", type_name(code)->data()));
                         }
-                        PUSH(Value::make_error(code.type == Value::Type::String ? code.string_v : intern_string(code.str_obj_v)));
                         break;
                     }
                     case Builtin::Check: {

@@ -12,21 +12,21 @@
 namespace Zeta {
 
 #define ALIGN8(size) (((size) + 7) & ~7)
-#define HEAP_OFFSET(ptr) ((uint64_t)((char*)(ptr) - (char*)heap_))
-#define HEAP_PTR(offset) ((void*)((char*)heap_ + (offset)))
+#define HEAP_OFFSET(ptr) ((uint32_t)(((char*)(ptr) - (char*)heap_) >> 3))
+#define HEAP_PTR(offset) ((void*)((char*)heap_ + ((size_t)offset << 3)))
 
 GC::GC(VM* vm) : vm_(vm), remembered_set_(512) {
-    max_heap_size_ = vm->config_.max_heap_size == -1 ? -1 : vm->config_.max_heap_size * 1024;
-    heap_size_ = vm->config_.init_heap_size * 1024;
+    max_heap_size_ = static_cast<size_t>(vm->config_.max_heap_size) * 1024;
+    heap_size_ = static_cast<size_t>(vm->config_.init_heap_size) * 1024;
     heap_ = std::malloc(heap_size_);
     if (!heap_) {
         throw FatalException(FatalException::Type::OutOfMemory);
         return;
     }
     heap_end_ = static_cast<char*>(heap_) + heap_size_;
-    int young_size = ALIGN8(heap_size_ * ZETA_GC_YOUNG_SCALE / (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE));
-    int half_survivor_size = ALIGN8(young_size * ZETA_GC_SURVIVOR_SCALE / (ZETA_GC_EDEN_SCALE + ZETA_GC_SURVIVOR_SCALE) / 2);
-    int eden_size = young_size - half_survivor_size * 2;
+    size_t young_size = ALIGN8(heap_size_ * ZETA_GC_YOUNG_SCALE / (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE));
+    size_t half_survivor_size = ALIGN8(young_size * ZETA_GC_SURVIVOR_SCALE / (ZETA_GC_EDEN_SCALE + ZETA_GC_SURVIVOR_SCALE) / 2);
+    size_t eden_size = young_size - half_survivor_size * 2;
     young_start_ = heap_;
     young_end_ = static_cast<char*>(young_start_) + young_size;
     eden_start_ = young_start_;
@@ -57,8 +57,8 @@ Block* GC::allocate_block(int size, Block::ElemType elem_type) {
     size = ALIGN8(size);
     Object* obj = allocate_impl(sizeof(Block) + size);
     obj->age_ = 0;
-    obj->gc_word_.marked = false;
-    obj->gc_word_.forward = 0;
+    obj->marked_ = false;
+    obj->forward_ = 0;
     Block* block = new (obj) Block(size, elem_type);
     return block;
 }
@@ -188,17 +188,16 @@ Object* GC::allocate_in_old(int size) {
 
 // min_size: the minimum size to grow.
 // only called after full_gc().
-bool GC::grow_heap(int min_size) {
+bool GC::grow_heap(size_t min_size) {
     min_size = ALIGN8(min_size);
-    bool unlimited = (max_heap_size_ == -1);
-    if(!unlimited && heap_size_ >= max_heap_size_) {
+    if(heap_size_ >= max_heap_size_) {
         return false;
     }
-    int new_size = heap_size_ * 2;
+    size_t new_size = heap_size_ * 2;
     if(new_size < heap_size_ + min_size) {
         new_size = heap_size_ + min_size + 1024 * 1024; // at least 1 MiB more
     }
-    if(!unlimited && new_size > max_heap_size_) {
+    if(new_size > max_heap_size_) {
         new_size = max_heap_size_;
     }
     if(new_size < heap_size_ + min_size) {
@@ -209,17 +208,17 @@ bool GC::grow_heap(int min_size) {
     // all survivors are in old generation.
     void* new_heap = std::malloc(new_size);
     if (!new_heap) throw FatalException(FatalException::Type::OutOfMemory);
-    int new_young_size = ALIGN8(new_size * ZETA_GC_YOUNG_SCALE / (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE));
+    size_t new_young_size = ALIGN8(new_size * ZETA_GC_YOUNG_SCALE / (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE));
     char* new_old_start = (char*)new_heap + new_young_size;
-    int offset = (char*)new_old_start - (char*)old_start_;
+    ptrdiff_t offset = (char*)new_old_start - (char*)old_start_;
     char* ptr = (char*)old_start_;
     while(ptr < (char*)cur_old_ptr_) {
         Object* obj = (Object*)ptr;
-        obj->trace([&offset](Object** child){
+        trace(obj, [&offset](Object** child){
             assert(*child != nullptr);
             *child = (Object*)((char*)(*child) + offset);
         });
-        ptr += obj->size();
+        ptr += size(obj);
     }
     for_each_root([this, &offset](Value& v){
         if(v.is_object()) {
@@ -228,11 +227,11 @@ bool GC::grow_heap(int min_size) {
         }
     });
     assert(remembered_set_.empty());
-    int total_old_size = (char*)cur_old_ptr_ - (char*)old_start_;
+    size_t total_old_size = static_cast<size_t>((char*)cur_old_ptr_ - (char*)old_start_);
     std::memcpy(new_old_start, old_start_, total_old_size);
     std::free(heap_);
-    int new_half_survivor_size = ALIGN8(new_young_size * ZETA_GC_SURVIVOR_SCALE / (ZETA_GC_EDEN_SCALE + ZETA_GC_SURVIVOR_SCALE) / 2);
-    int new_eden_size = new_young_size - new_half_survivor_size * 2;
+    size_t new_half_survivor_size = ALIGN8(new_young_size * ZETA_GC_SURVIVOR_SCALE / (ZETA_GC_EDEN_SCALE + ZETA_GC_SURVIVOR_SCALE) / 2);
+    size_t new_eden_size = new_young_size - new_half_survivor_size * 2;
     heap_size_ = new_size;
     heap_ = new_heap;
     heap_end_ = (char*)heap_ + heap_size_;
@@ -268,15 +267,15 @@ void GC::minor_gc() {
 
     // mark and copy
     for(auto& root: roots) {
-        if(!(*root)->gc_word_.marked) {
-            (*root)->gc_word_.marked = true;
+        if(!(*root)->marked_) {
+            (*root)->marked_ = true;
             worklist.push_back(*root);
         }
     }
     remembered_set_.for_each([this, &worklist](Object** field){
-        if(!(*field)->gc_word_.marked) {
+        if(!(*field)->marked_) {
             assert(is_young(*field));
-            (*field)->gc_word_.marked = true;
+            (*field)->marked_ = true;
             worklist.push_back(*field);
         }
     });
@@ -287,16 +286,16 @@ void GC::minor_gc() {
     bool overflow = false;
     while(p < worklist.size()) {
         Object* obj = worklist[p];
-        int size = obj->size();
+        int obj_size = size(obj);
         obj->age_++;
 
         char* target_ptr;
-        if(obj->age_ < ZETA_GC_AGE_THRESHOLD && to_ptr + size <= (char*)to_end_) {
+        if(obj->age_ < ZETA_GC_AGE_THRESHOLD && to_ptr + obj_size <= (char*)to_end_) {
             target_ptr = to_ptr;
-            to_ptr += size;
+            to_ptr += obj_size;
         } else {
             target_ptr = (char*)cur_old_ptr_;
-            cur_old_ptr_ = (char*)cur_old_ptr_ + size;
+            cur_old_ptr_ = (char*)cur_old_ptr_ + obj_size;
             if(cur_old_ptr_ > (char*)old_end_) {
                 cur_old_ptr_ = target_ptr; // undo the bump
                 overflow = true;
@@ -305,11 +304,11 @@ void GC::minor_gc() {
         }
         // copy to to-space / old generation
         Object* new_obj = (Object*)target_ptr;
-        std::memcpy(new_obj, obj, size);
-        obj->gc_word_.forward = HEAP_OFFSET(new_obj);
-        obj->trace([&worklist, this, &new_obj](Object** child){
-            if(is_young(*child) && !(*child)->gc_word_.marked) {
-                (*child)->gc_word_.marked = true;
+        std::memcpy(new_obj, obj, obj_size);
+        obj->forward_ = HEAP_OFFSET(new_obj);
+        trace(obj, [&worklist, this, &new_obj](Object** child){
+            if(is_young(*child) && !(*child)->marked_) {
+                (*child)->marked_ = true;
                 worklist.push_back(*child);
             }
         });
@@ -320,8 +319,8 @@ void GC::minor_gc() {
         // clear marked and forward for worklist
         cur_old_ptr_ = prev_old_ptr;
         for(int i = 0; i < worklist.size(); ++i) {
-            worklist[i]->gc_word_.marked = false;
-            worklist[i]->gc_word_.forward = 0;
+            worklist[i]->marked_ = false;
+            worklist[i]->forward_ = 0;
         }
         full_gc();
         return;
@@ -329,12 +328,12 @@ void GC::minor_gc() {
 
     // update references
     for(auto& root: roots) {
-        assert((*root)->gc_word_.forward);
-        *root = (Object*)HEAP_PTR((*root)->gc_word_.forward);
+        assert((*root)->forward_);
+        *root = (Object*)HEAP_PTR((*root)->forward_);
     }
     remembered_set_.for_each([this](Object** field){
-        assert((*field)->gc_word_.forward);
-        *field = (Object*)HEAP_PTR((*field)->gc_word_.forward);
+        assert((*field)->forward_);
+        *field = (Object*)HEAP_PTR((*field)->forward_);
     });
     remembered_set_.erase_if([this](Object** field){
         return !is_young(*field);
@@ -343,31 +342,31 @@ void GC::minor_gc() {
     char* scan = static_cast<char*>(to_start_);
     while(scan < to_end_ptr) {
         Object* obj = (Object*)scan;
-        obj->trace([this](Object** child){
+        trace(obj, [this](Object** child){
             if(is_young(*child)) {
-                assert((*child)->gc_word_.forward);
-                *child = (Object*)HEAP_PTR((*child)->gc_word_.forward);
+                assert((*child)->forward_);
+                *child = (Object*)HEAP_PTR((*child)->forward_);
             }
         });
-        obj->gc_word_.marked = false;
-        obj->gc_word_.forward = 0;
-        scan += obj->size();
+        obj->marked_ = false;
+        obj->forward_ = 0;
+        scan += size(obj);
     }
     scan = prev_old_ptr;
     while(scan < (char*)cur_old_ptr_) {
         Object* obj = (Object*)scan;
-        obj->trace([this](Object** child){
+        trace(obj, [this](Object** child){
             if(is_young(*child)) {
-                assert((*child)->gc_word_.forward);
-                *child = (Object*)HEAP_PTR((*child)->gc_word_.forward);
+                assert((*child)->forward_);
+                *child = (Object*)HEAP_PTR((*child)->forward_);
                 if (is_young(*child)) {
                     remembered_set_.insert(child);
                 }
             }
         });
-        obj->gc_word_.marked = false;
-        obj->gc_word_.forward = 0;
-        scan += obj->size();
+        obj->marked_ = false;
+        obj->forward_ = 0;
+        scan += size(obj);
     }
 
     // swap from and to
@@ -393,8 +392,8 @@ void GC::full_gc(){
     for_each_root([&roots, &worklist](Value& v){
         if(v.is_object()) {
             roots.push_back(&v.object_v);
-            if(!v.object_v->gc_word_.marked) {
-                v.object_v->gc_word_.marked = true;
+            if(!v.object_v->marked_) {
+                v.object_v->marked_ = true;
                 worklist.push_back(v.object_v);
             }
         }
@@ -402,10 +401,10 @@ void GC::full_gc(){
     int p = 0;
     while(p < worklist.size()){
         Object* obj = worklist[p];
-        obj->trace([&worklist](Object** child){
+        trace(obj, [&worklist](Object** child){
             assert(*child);
-            if(!(*child)->gc_word_.marked){
-                (*child)->gc_word_.marked = true;
+            if(!(*child)->marked_){
+                (*child)->marked_ = true;
                 worklist.push_back(*child);
             }
         });
@@ -430,24 +429,23 @@ void GC::full_gc(){
         if(is_young(a) && is_old(b)) return false;
         return a < b;
     });
-    int total_size = 0;
+    size_t total_size = 0;
     for(auto& obj : worklist){
-        total_size += obj->size();
+        total_size += size(obj);
     }
     void* prev_heap = heap_;
     if((char*)old_start_ + total_size > (char*)old_end_){
         // grow heap
-        int min_size = ALIGN8(total_size * (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE) / ZETA_GC_OLD_SCALE);
-        bool unlimited = (max_heap_size_ == -1);
-        if(!unlimited && heap_size_ >= max_heap_size_) {
+        size_t min_size = ALIGN8(total_size * (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE) / ZETA_GC_OLD_SCALE);
+        if(heap_size_ >= max_heap_size_) {
             throw FatalException(FatalException::Type::HeapLimitExceeded);
             return;
         }
-        int new_size = heap_size_ * 2;
+        size_t new_size = heap_size_ * 2;
         if(new_size < heap_size_ + min_size) {
             new_size = heap_size_ + min_size + 1024 * 1024; // at least 1 MiB more
         }
-        if(!unlimited && new_size > max_heap_size_) {
+        if(new_size > max_heap_size_) {
             new_size = max_heap_size_;
         }
         if(new_size < heap_size_ + min_size) {
@@ -458,9 +456,9 @@ void GC::full_gc(){
         if (!new_heap) {
             throw FatalException(FatalException::Type::OutOfMemory);
         }
-        int new_young_size = ALIGN8(new_size * ZETA_GC_YOUNG_SCALE / (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE));
-        int new_half_survivor_size = ALIGN8(new_young_size * ZETA_GC_SURVIVOR_SCALE / (ZETA_GC_EDEN_SCALE + ZETA_GC_SURVIVOR_SCALE) / 2);
-        int new_eden_size = new_young_size - new_half_survivor_size * 2;
+        size_t new_young_size = ALIGN8(new_size * ZETA_GC_YOUNG_SCALE / (ZETA_GC_YOUNG_SCALE + ZETA_GC_OLD_SCALE));
+        size_t new_half_survivor_size = ALIGN8(new_young_size * ZETA_GC_SURVIVOR_SCALE / (ZETA_GC_EDEN_SCALE + ZETA_GC_SURVIVOR_SCALE) / 2);
+        size_t new_eden_size = new_young_size - new_half_survivor_size * 2;
         heap_size_ = new_size;
         heap_ = new_heap;
         heap_end_ = (char*)heap_ + heap_size_;
@@ -477,27 +475,26 @@ void GC::full_gc(){
     }
     char* compact_ptr = (char*)old_start_;
     for(auto& obj : worklist){
-        int size = obj->size();
-        obj->gc_word_.forward = HEAP_OFFSET(compact_ptr);
-        compact_ptr += size;
+        obj->forward_ = HEAP_OFFSET(compact_ptr);
+        compact_ptr += size(obj);
     }
 
     // update references
     for(auto& root : roots){
-        *root = (Object*)HEAP_PTR((*root)->gc_word_.forward);
+        *root = (Object*)HEAP_PTR((*root)->forward_);
     }
     for(auto& obj : worklist){
-        obj->trace([this](Object** child){
-            *child = (Object*)HEAP_PTR((*child)->gc_word_.forward);
+        trace(obj, [this](Object** child){
+            *child = (Object*)HEAP_PTR((*child)->forward_);
         });
     }
 
     // compact
     for(auto& obj : worklist){
-        Object* new_obj = (Object*)HEAP_PTR(obj->gc_word_.forward);
-        std::memmove(new_obj, obj, obj->size());
-        new_obj->gc_word_.marked = false;
-        new_obj->gc_word_.forward = 0;
+        Object* new_obj = (Object*)HEAP_PTR(obj->forward_);
+        std::memmove(new_obj, obj, size(obj));
+        new_obj->marked_ = false;
+        new_obj->forward_ = 0;
     }
 
     cur_old_ptr_ = compact_ptr;
@@ -535,6 +532,93 @@ void GC::for_each_root(F&& f) {
     }
     if(newborn_) {
         f(*newborn_);
+    }
+}
+
+int GC::size(const Object* obj) {
+    switch (obj->type()) {
+        case Object::Type::Block:       return static_cast<const Block*>(obj)->size() + sizeof(Block);
+        case Object::Type::Array:       return sizeof(Array);
+        case Object::Type::Map:         return sizeof(Map);
+        case Object::Type::Class:       return sizeof(Class);
+        case Object::Type::Instance:    return sizeof(Instance);
+        case Object::Type::Iterator:    return sizeof(Iterator);
+        case Object::Type::StrObj:      return sizeof(StrObj);
+        case Object::Type::UserData:    return sizeof(UserData);
+    }
+    assert(false);
+    return 0;
+}
+
+// nullptr should not be traced.
+template<typename F>
+requires std::is_invocable_v<F, Object**>
+void GC::trace(Object* obj, F&& f) {
+    switch (obj->type()) {
+        case Object::Type::Block: {
+            Block* blk = static_cast<Block*>(obj);
+            switch (blk->elem_type()) {
+                case Block::ElemType::Array: {
+                    Value* elem = (Value*)(blk->data());
+                    uint32_t capacity = blk->size() / sizeof(Value);
+                    for(uint32_t i = 0; i < capacity; i++){
+                        if(elem[i].is_object()){
+                            f(&elem[i].object_v);
+                        }
+                    }
+                    break;
+                }
+                case Block::ElemType::Map: {
+                    Map::Entry* entries = (Map::Entry*)(blk->data());
+                    uint32_t capacity = blk->size() / sizeof(Map::Entry);
+                    for(uint32_t i = 0; i < capacity; i++){
+                        if(entries[i].key != Map::kEmpty && entries[i].key != Map::kDeleted && entries[i].value.is_object()){
+                            f(&entries[i].value.object_v);
+                        }
+                    }
+                    break;
+                }
+                case Block::ElemType::StrObj: break; // StrObj does not contain any Object*
+                default: assert(false); break;
+            }
+            break;
+        }
+        case Object::Type::Array: {
+            Array* arr = static_cast<Array*>(obj);
+            f((Object**)(&(arr->data_)));
+            break;
+        }
+        case Object::Type::Map: {
+            Map* map = static_cast<Map*>(obj);
+            f((Object**)(&(map->data_)));
+            break;
+        }
+        case Object::Type::Class: {
+            Class* cls = static_cast<Class*>(obj);
+            if(cls->base_) {
+                f((Object**)(&cls->base_));
+            }
+            f((Object**)(&(cls->fields_)));
+            f((Object**)(&(cls->methods_)));
+            break;
+        }
+        case Object::Type::Instance: {
+            Instance* instance = static_cast<Instance*>(obj);
+            f((Object**)(&(instance->cls_)));
+            f((Object**)(&(instance->fields_)));
+            break;
+        }
+        case Object::Type::Iterator: {
+            Iterator* iter = static_cast<Iterator*>(obj);
+            f(&(iter->container_));
+            break;
+        }
+        case Object::Type::StrObj: {
+            StrObj* str_obj = static_cast<StrObj*>(obj);
+            f((Object**)(&(str_obj->data_)));
+            break;
+        }
+        case Object::Type::UserData: break;
     }
 }
 

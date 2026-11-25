@@ -227,7 +227,9 @@ Remarks:
  - Member functions of Object subclasses (constructors included): whenever the body may
    trigger a GC and `this` is still used afterwards, the lock must be taken before the first
    possible GC and held until the last use of `this`.
- - Offset 0 is the eden area, so the forward field can use 0 to mean "invalid".
+ - The forwarding pointer of an object lives in its header (Object::forward_), as a heap offset
+   in 8-byte units, which lets a 32-bit field address a heap of up to 32 GiB. Offset 0 is the
+   eden area, so 0 can be used to mean "not forwarded".
  - Designed for 64-bit architectures; whether 32-bit works is doubtful.
 */
 
@@ -249,8 +251,8 @@ public:
     T* allocate(Args&&... args) {
         Object* obj = allocate_impl(sizeof(T));
         obj->age_ = 0;
-        obj->gc_word_.marked = false;
-        obj->gc_word_.forward = 0;
+        obj->marked_ = false;
+        obj->forward_ = 0;
         if (!locked_) {
             Value v(static_cast<T*>(obj));
             assert(newborn_ == nullptr);
@@ -295,9 +297,9 @@ public:
 
 private:
     VM* vm_;
-    int max_heap_size_; // byte; -1 for unlimited
+    size_t max_heap_size_; // in bytes
 
-    int heap_size_;
+    size_t heap_size_; // in bytes
     void* heap_;
 
     void* heap_end_;
@@ -337,7 +339,7 @@ private:
 
     Object* allocate_impl(int size);
     Object* allocate_in_old(int size);
-    bool grow_heap(int min_size);
+    bool grow_heap(size_t min_size);
 
     void minor_gc(); // for young generation
     void full_gc(); // for the entire heap
@@ -345,6 +347,13 @@ private:
     template<typename F>
     requires std::is_invocable_v<F, Value&>
     void for_each_root(F&& f);
+
+    static int size(const Object* obj);
+
+    template<typename F>
+    requires std::is_invocable_v<F, Object**>
+    static void trace(Object* obj, F&& f);
+
 };
 
 }

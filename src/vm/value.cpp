@@ -20,7 +20,7 @@ Array::Array(GC* gc) : Object(Object::Type::Array), size_(0), capacity_(8), gc_(
     gc->lock();
     Block* blk = gc->allocate_block(capacity_ * sizeof(Value), Block::ElemType::Array);
     gc->write_barrier(this, (Object**)(&data_), blk);
-    std::memset(data_->data(), 0, data_->size_);
+    std::memset(data_->data(), 0, data_->size());
     gc->unlock();
 }
 
@@ -30,7 +30,7 @@ Array::Array(GC* gc, uint32_t size) : Object(Object::Type::Array), size_(size), 
     while(capacity_ < size) capacity_ <<= 1;
     Block* blk = gc->allocate_block(capacity_ * sizeof(Value), Block::ElemType::Array);
     gc->write_barrier(this, (Object**)(&data_), blk);
-    std::memset(data_->data(), 0, data_->size_);
+    std::memset(data_->data(), 0, data_->size());
     gc->unlock();
 }
 
@@ -39,7 +39,7 @@ void Array::add(const Value& value){
     if(size_ == capacity_){
         capacity_ <<= 1;
         Block* new_data = gc_->allocate_block(capacity_ * sizeof(Value), Block::ElemType::Array);
-        std::memset(new_data->data(), 0, new_data->size_);
+        std::memset(new_data->data(), 0, new_data->size());
         for(int i = 0; i < size_; i++){
             gc_->write_barrier(new_data, (Value*)(new_data->data()) + i, ((Value*)(data_->data()))[i]);
         }
@@ -68,7 +68,7 @@ Map::Map(GC* gc) : Object(Object::Type::Map), capacity_(8), size_(0), deleted_cn
     gc->lock();
     Block* blk = gc->allocate_block(capacity_ * sizeof(Entry), Block::ElemType::Map);
     gc->write_barrier(this, (Object**)(&data_), blk);
-    std::memset(data_->data(), 0, data_->size_);
+    std::memset(data_->data(), 0, data_->size());
     gc->unlock();
 } 
 
@@ -78,7 +78,7 @@ Map::Map(GC* gc, uint32_t min_capacity) : Object(Object::Type::Map), size_(0), d
     while(capacity_ < min_capacity) capacity_ <<= 1;
     Block* blk = gc->allocate_block(capacity_ * sizeof(Entry), Block::ElemType::Map);
     gc->write_barrier(this, (Object**)(&data_), blk);
-    std::memset(data_->data(), 0, data_->size_);
+    std::memset(data_->data(), 0, data_->size());
     gc->unlock();
 }
 
@@ -159,7 +159,7 @@ void Map::rehash(uint32_t new_capacity){
 
     capacity_ = new_capacity;
     Block* new_data = gc_->allocate_block(capacity_ * sizeof(Entry), Block::ElemType::Map);
-    std::memset(new_data->data(), 0, new_data->size_);
+    std::memset(new_data->data(), 0, new_data->size());
     gc_->write_barrier(this, (Object**)(&data_), new_data);
     Entry* entries = (Entry*)(data_->data());
     size_ = 0;
@@ -190,15 +190,15 @@ Class::Class(GC* gc, String* name, Class* base, Map* fields, Map* methods) : Obj
 Instance::Instance(GC* gc, Class* cls) : Object(Object::Type::Instance) {
     gc->lock();
     gc->write_barrier(this, (Object**)(&this->cls_), cls);
-    Map* fields = gc->allocate<Map>(gc, cls->fields_->size_);
+    Map* fields = gc->allocate<Map>(gc, cls->fields()->size());
     Class* classes = cls;
     while(classes) {
-        classes->fields_->for_each([&fields](String* key, const Value& value){
+        classes->fields()->for_each([&fields](String* key, const Value& value){
             if(!fields->contains(key)) {
                 fields->set(key, value);
             }
         });
-        classes = classes->base_;
+        classes = classes->base();
     }
     gc->write_barrier(this, (Object**)(&this->fields_), fields);
     gc->unlock();
@@ -206,7 +206,7 @@ Instance::Instance(GC* gc, Class* cls) : Object(Object::Type::Instance) {
 
 // Iterator
 Iterator::Iterator(GC* gc, Object* container) : Object(Type::Iterator), index_(0) {
-    assert(container->type_ == Object::Type::Array || container->type_ == Object::Type::Map);
+    assert(container->type() == Object::Type::Array || container->type() == Object::Type::Map);
     gc->write_barrier(this, &this->container_, container);
 }
 
