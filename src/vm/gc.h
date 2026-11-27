@@ -246,7 +246,7 @@ public:
     ~GC();
 
     template<typename T, typename... Args>
-    requires (std::is_base_of_v<Object, T> && !std::is_same_v<T, Block>)
+    requires (std::is_base_of_v<Object, T> && !std::is_same_v<T, Block> && !std::is_same_v<T, Object>)
     T* allocate(Args&&... args) {
         Object* obj = allocate_impl(sizeof(T));
         init_header(obj);
@@ -263,6 +263,96 @@ public:
     }
 
     Block* allocate_block(int size, Block::ElemType elem_type);
+
+    template<typename T>
+    requires (std::is_base_of_v<Object, T> && !std::is_same_v<T, Block> && !std::is_same_v<T, Object>)
+    T* clone(const T* obj) {
+        // NOTE: this function can only be called when the GC is locked.
+        auto clone_block = [this](Block* block) -> Block* {
+            Block* new_block = allocate_block(block->size(), block->elem_type());
+            std::memcpy(new_block->data(), block->data(), block->size());
+            switch (block->elem_type()) {
+                case Block::ElemType::Array: {
+                    Value* new_elem = (Value*)(new_block->data());
+                    uint32_t capacity = new_block->size() / sizeof(Value);
+                    for(uint32_t i = 0; i < capacity; i++){
+                        if(new_elem[i].is_object()) {
+                            write_barrier(new_block, &new_elem[i].object_v, clone(new_elem[i].object_v));
+                        }
+                    }
+                    break;
+                }
+                case Block::ElemType::Map: {
+                    Map::Entry* new_entries = (Map::Entry*)(new_block->data());
+                    uint32_t capacity = new_block->size() / sizeof(Map::Entry);
+                    for(uint32_t i = 0; i < capacity; i++){
+                        if(new_entries[i].key != Map::kEmpty && new_entries[i].key != Map::kDeleted){
+                            if (new_entries[i].key.is_object()) {
+                                write_barrier(new_block, &new_entries[i].key.object_v, clone(new_entries[i].key.object_v));
+                            }
+                            if (new_entries[i].value.is_object()) {
+                                write_barrier(new_block, &new_entries[i].value.object_v, clone(new_entries[i].value.object_v));
+                            }
+                        }
+                    }
+                    break;
+                }
+                case Block::ElemType::StrObj: break;
+                default: assert(false); break;
+            }
+            return new_block;
+        };
+
+        lock();
+        Object* new_obj = allocate_impl(sizeof(T));
+        std::memcpy(new_obj, obj, sizeof(T));
+        init_header(new_obj);
+        if constexpr (std::is_same_v<T, Array>) {
+            Array* new_array = static_cast<Array*>(new_obj);
+            write_barrier(new_obj, (Object**)(&new_array->data_), clone_block(obj->data_));
+        } else if constexpr (std::is_same_v<T, Map>) {
+            Map* new_map = static_cast<Map*>(new_obj);
+            write_barrier(new_obj, (Object**)(&new_map->data_), clone_block(obj->data_));
+        } else if constexpr (std::is_same_v<T, Class>) {
+            Class* new_class = static_cast<Class*>(new_obj);
+            write_barrier(new_obj, (Object**)(&new_class->fields_), clone(obj->fields_));
+            write_barrier(new_obj, (Object**)(&new_class->methods_), clone(obj->methods_));
+        } else if constexpr (std::is_same_v<T, Instance>) {
+            Instance* new_instance = static_cast<Instance*>(new_obj);
+            write_barrier(new_obj, (Object**)(&new_instance->fields_), clone(obj->fields_));
+        } else if constexpr (std::is_same_v<T, Iterator>) {
+            // do nothing
+        } else if constexpr (std::is_same_v<T, StrObj>) {
+            StrObj* new_str = static_cast<StrObj*>(new_obj);
+            write_barrier(new_obj, (Object**)(&new_str->data_), clone_block(obj->data_));
+        } else if constexpr (std::is_same_v<T, UserData>) {
+            // do nothing
+            // TODO: 可考虑在 NativeClass 中提供一个 clone 方法.
+        } else {
+            static_assert(std::is_same_v<T, void>, "Unsupported type for GC::clone");
+        }
+        Value v(static_cast<T*>(new_obj));
+        newborn_ = &v;
+        unlock();
+        newborn_ = nullptr;
+        return static_cast<T*>(v.object_v);
+    }
+
+    Object* clone(Object* obj) {
+        switch (obj->type()) {
+            case Object::Type::Block: assert(false); 
+            case Object::Type::Array: return clone(static_cast<Array*>(obj));
+            case Object::Type::Map: return clone(static_cast<Map*>(obj));
+            case Object::Type::Class: return clone(static_cast<Class*>(obj));
+            case Object::Type::Instance: return clone(static_cast<Instance*>(obj));
+            case Object::Type::Iterator: return clone(static_cast<Iterator*>(obj));
+            case Object::Type::StrObj: return clone(static_cast<StrObj*>(obj));
+            case Object::Type::UserData: return clone(static_cast<UserData*>(obj));
+        }
+        assert(false);
+        return nullptr;
+    }
+
     void write_barrier(Object* src, Object** field, Object* value); // must be called when src->field = value.
     void write_barrier(Object* src, Value* field, Value value);
 

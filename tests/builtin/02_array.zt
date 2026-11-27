@@ -38,6 +38,28 @@ fn main() {
     }
     assert(sum == 10);
 
+    // every load of an array literal yields a fresh array, although the literal itself lives
+    // in the constant pool
+    var fresh1 = [7];
+    var fresh2 = [7];
+    fresh1.add(8);
+    assert(fresh1.size() == 2 && fresh2.size() == 1);
+
+    // nested literals are copied deeply
+    var grid1 = [[1, 2], [3, 4]];
+    var grid2 = [[1, 2], [3, 4]];
+    grid1[0].add(9);
+    assert(grid1[0].size() == 3 && grid2[0].size() == 2);
+
+    // a literal re-evaluated in a loop starts empty every time
+    var k = 0;
+    while (k < 3) {
+        var acc = [];
+        acc.add(k);
+        assert(acc.size() == 1);
+        k = k + 1;
+    }
+
     print("array: all passed\n");
     return 0;
 }

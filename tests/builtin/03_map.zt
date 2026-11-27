@@ -67,11 +67,33 @@ fn main() {
     // object keys compare by identity
     var k1 = [1];
     var k2 = [1];
-    var by_identity = map(0);
+    var by_identity = {:};
     by_identity[k1] = "first";
     by_identity[k2] = "second";
     assert(by_identity[k1] == "first" && by_identity[k2] == "second");
     assert(by_identity.size() == 2);
+
+    // every load of a map literal yields a fresh map, although the literal itself lives in
+    // the constant pool
+    var fresh1 = {:};
+    var fresh2 = {:};
+    fresh1["k"] = 1;
+    assert(fresh1.size() == 1 && fresh2.size() == 0);
+
+    // nested literals are copied deeply
+    var nest1 = {a: [1, 2]};
+    var nest2 = {a: [1, 2]};
+    nest1["a"].add(3);
+    assert(nest1["a"].size() == 3 && nest2["a"].size() == 2);
+
+    // a literal re-evaluated in a loop starts empty every time
+    var j = 0;
+    while (j < 3) {
+        var acc = {:};
+        acc["n"] = j;
+        assert(acc.size() == 1);
+        j = j + 1;
+    }
 
     // iteration yields keys of any type, usable for lookup
     var seen = 0;

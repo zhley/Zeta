@@ -12,7 +12,6 @@
 #include <format>
 
 #include "value.h"
-#include "gc.h"
 
 /// Default operand stack size, in KiB.
 #define ZETA_DEFAULT_STACK_SIZE 1024

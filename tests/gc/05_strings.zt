@@ -46,7 +46,7 @@ fn main() {
     var k1 = "same" + "-key";
     var k2 = "same" + "-key";
     assert(k1 == k2);
-    var keyed = map(0);
+    var keyed = {:};
     keyed[k1] = 1;
     assert(keyed[k2] == 1);
 

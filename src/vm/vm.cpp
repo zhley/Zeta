@@ -466,6 +466,7 @@ bool VM::import_module_impl(const Module* module) {
     };
     std::vector<BaseClassPatch> base_class_patches;
 
+    // NOTE: this function can only be called when the GC is locked.
     auto make_value = [this, &module_info, &base_class_patches](auto&& self, const CompileValue& compile_value) {
         switch (compile_value.type) {
             case CompileValue::Type::Null: return Value();
@@ -834,7 +835,13 @@ void VM::execute() {
                 uint32_t const_index;
                 READ_UINT32(const_index);
                 assert(const_index < cur_frame_->routine->constants.size());
-                PUSH(cur_frame_->routine->constants[const_index]);
+                Value constant = cur_frame_->routine->constants[const_index];
+                if (constant.type == Value::Type::Array) {
+                    constant = Value(gc_->clone(constant.array_v));
+                } else if (constant.type == Value::Type::Map) {
+                    constant = Value(gc_->clone(constant.map_v));
+                }
+                PUSH(constant);
                 break;
             }
             case Opcode::LoadGlobal: {
