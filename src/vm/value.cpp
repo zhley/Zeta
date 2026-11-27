@@ -1,7 +1,12 @@
 #include "value.h"
 
+#include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstring>
+#include <format>
+#include <string>
+#include <string_view>
 
 #include "gc.h"
 #include "vm.h"
@@ -86,7 +91,6 @@ Map::Map(GC* gc, uint32_t min_capacity) : Object(Object::Type::Map), size_(0), d
 const Value Map::kEmpty = [](){ Value v; v.type = static_cast<Value::Type>(0xFF); v.val = UINT64_MAX; return v; }();
 const Value Map::kDeleted = [](){ Value v; v.type = static_cast<Value::Type>(0xFE); v.val = 0; return v; }();
 
-// TODO: Array 和 Map 的改成逐元素的哈希和相等
 uint32_t Map::hash(const Value& key) {
     switch (key.type) {
         case Value::Type::String: return key.string_v->hash();
@@ -310,5 +314,230 @@ StrObj::StrObj(GC* gc, std::string_view str1, std::string_view str2) : Object(Ob
     hash_ = Utils::hash_string(static_cast<const char*>(data_->data()), length_);
     gc->unlock();
 }
+
+namespace {
+
+constexpr std::size_t kMaxContainerDepth = 3;
+
+std::size_t utf8_char_len(const std::string& text, std::size_t offset) {
+    const auto lead = static_cast<unsigned char>(text[offset]);
+    std::size_t len = 1;
+    if ((lead & 0xE0) == 0xC0) {
+        len = 2;
+    } else if ((lead & 0xF0) == 0xE0) {
+        len = 3;
+    } else if ((lead & 0xF8) == 0xF0) {
+        len = 4;
+    }
+    return std::min(len, text.size() - offset);
+}
+
+std::size_t utf8_offset(const std::string& text, std::size_t count) {
+    std::size_t offset = 0;
+    for (std::size_t seen = 0; seen < count && offset < text.size(); ++seen) {
+        offset += utf8_char_len(text, offset);
+    }
+    return offset;
+}
+
+void append_escaped(std::string& out, std::string_view text) {
+    out.push_back('"');
+    for (const char ch : text) {
+        const auto byte = static_cast<unsigned char>(ch);
+        switch (ch) {
+            case '"':  out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (byte < 0x20 || byte == 0x7F) {
+                    out += std::format("\\x{:02x}", static_cast<unsigned int>(byte));
+                } else {
+                    out.push_back(ch);
+                }
+                break;
+        }
+    }
+    out.push_back('"');
+}
+
+void append_text(std::string& out, std::string_view text, bool quoted) {
+    if (quoted) {
+        append_escaped(out, text);
+    } else {
+        out += text;
+    }
+}
+
+void append_float(std::string& out, double value) {
+    std::string text = std::format("{}", value);
+    if (std::isfinite(value) && text.find_first_of(".eE") == std::string::npos) {
+        text += ".0";
+    }
+    out += text;
+}
+
+void append_value(std::string& out, const Value& val, bool show_type, std::size_t depth, bool quote_string);
+
+void append_array(std::string& out, const Array* array, std::size_t depth) {
+    out.push_back('[');
+    if (depth >= kMaxContainerDepth) {
+        out += "...";
+    } else {
+        for (uint32_t i = 0; i < array->size(); ++i) {
+            if (i > 0) out += ", ";
+            append_value(out, array->get(i), false, depth + 1, true);
+        }
+    }
+    out.push_back(']');
+}
+
+void append_map(std::string& out, const Map* map, std::size_t depth) {
+    out.push_back('{');
+    if (depth >= kMaxContainerDepth) {
+        out += "...";
+    } else {
+        bool first = true;
+        map->for_each([&out, depth, &first](const Value& key, const Value& value) {
+            if (!first) out += ", ";
+            first = false;
+            append_value(out, key, false, depth + 1, true);
+            out += ": ";
+            append_value(out, value, false, depth + 1, true);
+        });
+    }
+    out.push_back('}');
+}
+
+void append_instance(std::string& out, const Instance* instance, std::size_t depth) {
+    out += instance->cls()->name()->data();
+    out.push_back('{');
+    if (depth >= kMaxContainerDepth) {
+        out += "...";
+    } else {
+        bool first = true;
+        instance->fields()->for_each([&out, depth, &first](const Value& key, const Value& value) {
+            if (!first) out += ", ";
+            first = false;
+            if (key.is_string()) {
+                out += *key.as<std::string_view>();
+            } else {
+                append_value(out, key, false, depth + 1, true);
+            }
+            out += ": ";
+            append_value(out, value, false, depth + 1, true);
+        });
+    }
+    out.push_back('}');
+}
+
+void append_iterator(std::string& out, const Iterator* iterator) {
+    const Object* container = iterator->container();
+    out += std::format("<iterator {} of {}>", iterator->index(),
+                       container->type() == Object::Type::Array ? "Array" : "Map");
+}
+
+void append_value(std::string& out, const Value& val, bool show_type, std::size_t depth, bool quote_string) {
+    if (show_type) {
+        out += VM::type_name(val)->data();
+    }
+    const std::size_t payload_start = out.size();
+    if (show_type) out.push_back('(');
+
+    switch (val.type) {
+        case Value::Type::Null:
+            if (!show_type) out += "null";
+            break;
+        case Value::Type::Int:
+            out += std::format("{}", val.int_v);
+            break;
+        case Value::Type::Float:
+            append_float(out, val.float_v);
+            break;
+        case Value::Type::Bool:
+            out += val.bool_v ? "true" : "false";
+            break;
+        case Value::Type::String:
+            append_text(out, std::string_view(val.string_v->data(), val.string_v->length()),
+                        show_type || quote_string);
+            break;
+        case Value::Type::StrObj:
+            append_text(out, std::string_view(val.str_obj_v->data(), val.str_obj_v->length()),
+                        show_type || quote_string);
+            break;
+        case Value::Type::Error:
+            if (show_type) {
+                append_escaped(out, std::string_view(val.error_v->data(), val.error_v->length()));
+            } else {
+                out += "<error: ";
+                out += std::string_view(val.error_v->data(), val.error_v->length());
+                out += ">";
+            }
+            break;
+        case Value::Type::Function:
+            if (!show_type) out += "<function>";
+            break;
+        case Value::Type::NativeFunc:
+            if (!show_type) out += "<native function>";
+            break;
+        case Value::Type::Class:
+            if (!show_type) out += "<class ";
+            out += val.class_v->name()->data();
+            if (!show_type) out += ">";
+            break;
+        case Value::Type::NativeClass:
+            if (!show_type) out += "<native class ";
+            out += val.native_class_v->name();
+            if (!show_type) out += ">";
+            break;
+        case Value::Type::Array:
+            append_array(out, val.array_v, depth);
+            break;
+        case Value::Type::Map:
+            append_map(out, val.map_v, depth);
+            break;
+        case Value::Type::Instance:
+            append_instance(out, val.instance_v, depth);
+            break;
+        case Value::Type::Iterator:
+            if (!show_type) append_iterator(out, val.iterator_v);
+            break;
+        case Value::Type::UserData:
+            if (!show_type) out += "<userdata ";
+            out += val.user_data_v->native_class()->name();
+            if (!show_type) out += ">";
+            break;
+    }
+
+    if (show_type) {
+        if (out.size() == payload_start + 1) {
+            out.resize(payload_start);
+        } else {
+            out.push_back(')');
+        }
+    }
+}
+
+} // namespace
+
+namespace detail {
+
+std::string format_value(const Value& val, bool show_type, std::size_t max_width) {
+    std::string text;
+    append_value(text, val, show_type, 0, false);
+    if (max_width == 0 || utf8_offset(text, max_width) >= text.size()) {
+        return text;
+    }
+    if (max_width > 3) {
+        text.resize(utf8_offset(text, max_width - 3));
+        text += "...";
+    } else {
+        text.resize(utf8_offset(text, max_width));
+    }
+    return text;
+}
+
+} // namespace detail
 
 }

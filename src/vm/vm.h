@@ -485,7 +485,7 @@ public:
      * @param val Value to inspect.
      * @return Interned type name.
      */
-    static String* type_name(Value val);
+    static String* type_name(const Value& val);
 
 private:
     Config config_;

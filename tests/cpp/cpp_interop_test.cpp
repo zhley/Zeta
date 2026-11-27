@@ -10,6 +10,7 @@
 // tests/cpp/CMakeLists.txt, so the working directory does not matter.
 
 #include <cstdint>
+#include <format>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -736,6 +737,60 @@ void test_get_set_global() {
     call_main(vm, *module);
 }
 
+// The Value formatter backs both print() and the error messages: `{}` renders the value
+// alone, `{:t}` adds the semantic type, and a trailing width truncates the rendering.
+void test_value_formatting() {
+    begin_test("Value 格式化 (std::format)");
+    Zeta::VM vm;
+
+    check(std::format("{}", Zeta::Value(int64_t(42))) == "42", "{} Int");
+    check(std::format("{}", Zeta::Value(-7.0)) == "-7.0", "{} Float 带小数点");
+    check(std::format("{}", Zeta::Value(true)) == "true", "{} Bool");
+    check(std::format("{}", Zeta::Value()) == "null", "{} Null");
+    check(std::format("{}", Zeta::Value(vm.intern_string("hi"))) == "hi", "{} String 顶层不加引号");
+    check(std::format("{}", Zeta::Value::make_error(vm.intern_string("TypeError"))) ==
+              "<error: TypeError>",
+          "{} Error");
+
+    check(std::format("{:t}", Zeta::Value(int64_t(42))) == "Int(42)", "{:t} Int 显示类型");
+    check(std::format("{:t}", Zeta::Value(vm.intern_string("hi"))) == "String(\"hi\")",
+          "{:t} String 显示类型且加引号");
+    check(std::format("{:t}", Zeta::Value::make_error(vm.intern_string("TypeError"))) ==
+              "Error(\"TypeError\")",
+          "{:t} Error 显示类型");
+
+    // A trailing width truncates and marks the cut with '...'.
+    check(std::format("{:5}", Zeta::Value(vm.intern_string("abcdefgh"))) == "ab...", "{:5} 截断");
+    check(std::format("{:3}", Zeta::Value(vm.intern_string("abcdefgh"))) == "abc",
+          "{:3} 截断且放不下省略标记");
+    check(std::format("{:20}", Zeta::Value(vm.intern_string("short"))) == "short", "未超限时不截断");
+    // Truncation counts characters, not bytes, so a multi-byte character is never split.
+    check(std::format("{:4}", Zeta::Value(vm.intern_string("中文中文中文"))) == "中...",
+          "{:4} 按字符截断 UTF-8");
+
+    check(std::format("{:t14}", Zeta::Value(vm.intern_string("abcdefgh"))) == "String(\"abc...",
+          "{:t14} 同时显示类型与截断");
+
+    // Containers render their content; a nested String is quoted.
+    vm.new_array(2);
+    Zeta::Value arr = vm.pop();
+    arr.array_v->set(0, Zeta::Value(int64_t(1)));
+    arr.array_v->set(1, Zeta::Value(vm.intern_string("x")));
+    check(std::format("{}", arr) == "[1, \"x\"]", "{} Array 内层字符串加引号");
+    check(std::format("{:t}", arr) == "Array([1, \"x\"])", "{:t} Array 显示类型");
+
+    // Native functions and native classes report what they are.
+    int fn_idx = vm.register_native_function("native_add", native_add);
+    check(std::format("{}", vm.get_global(fn_idx)) == "<native function>", "{} 原生函数");
+    check(std::format("{:t}", vm.get_global(fn_idx)) == "Function", "{:t} 原生函数");
+
+    auto type = std::make_unique<HostPointType>(&vm);
+    int cls_idx = vm.register_native_class(std::move(type));
+    check(std::format("{}", vm.get_global(cls_idx)) == "<native class NativePoint>",
+          "{} 原生类");
+    check(std::format("{:t}", vm.get_global(cls_idx)) == "Class(NativePoint)", "{:t} 原生类");
+}
+
 } // namespace
 
 int main() {
@@ -755,6 +810,7 @@ int main() {
     test_cpp_call_zeta_function();
     test_cpp_call_zeta_method();
     test_get_set_global();
+    test_value_formatting();
 
     int total = g_passed + g_failed;
     if (g_failed == 0) {

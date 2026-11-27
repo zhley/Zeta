@@ -1,57 +1,103 @@
+class Box {
+    var v = 42;
+}
+
 fn main() {
-    // Verifies the exact output of print(). The runner diffs this test's
+    // Verifies the exact output of print()/println(). The runner diffs this test's
     // output against tests/builtin/01_print.expected (see tests/test.sh).
 
     // print null
-    print("print_null: ");
-    print("expect(null)=<");
+    print("print_null: expect(null)=<");
     print(null);
     print(">\n");
 
     // print bool
-    print("print_bool: ");
-    print("expect(true)=<");
+    print("print_bool: expect(true)=<");
     print(true);
     print("> expect(false)=<");
     print(false);
     print(">\n");
 
     // print int
-    print("print_int: ");
-    print("expect(42)=<");
+    print("print_int: expect(42)=<");
     print(42);
+    print("> expect(-7)=<");
+    print(-7);
     print(">\n");
 
-    // print float
-    print("print_float: ");
-    print("expect(3.14)=<");
+    // print float: a Float always shows a decimal point, so it cannot be read as an Int
+    print("print_float: expect(3.14)=<");
     print(3.14);
+    print("> expect(1.0)=<");
+    print(1.0);
+    print("> expect(-0.5)=<");
+    print(-0.5);
     print(">\n");
 
-    // print string
-    print("print_str: ");
-    print("expect(hello)=<");
+    // print string: raw at top level, without quotes
+    print("print_str: expect(hello)=<");
     print("hello");
     print(">\n");
 
-    // print array
-    print("print_array: ");
-    print("expect(<array>)=<");
-    print([1, 2]);
+    // print error: an Error renders its error string
+    print("print_error: expect(<error: TypeError>)=<");
+    print(error("TypeError"));
     print(">\n");
 
-    // print map
-    print("print_map: ");
-    print("expect(<map>)=<");
+    // print array
+    print("print_array: expect([1, 2, 3])=<");
+    print([1, 2, 3]);
+    print(">\n");
+
+    // print array: nested values are quoted, deep nesting is elided, an empty one is []
+    print("print_array_nested: expect([1, [2, [3, [...]]], \"a\\\"b\"])=<");
+    print([1, [2, [3, [4]]], "a\"b"]);
+    print(">\n");
+    print("print_array_empty: expect([])=<");
+    print([]);
+    print(">\n");
+
+    // print array: there is no element count limit, only the depth is bounded
+    var big = [];
+    var i = 0;
+    while (i < 20) {
+        big.add(i);
+        i = i + 1;
+    }
+    print("print_array_long: expect([0, ..., 19])=<");
+    print(big);
+    print(">\n");
+
+    // print map: a string key is quoted, so the entry is unambiguous
+    print("print_map: expect({\"a\": 1})=<");
     print({a: 1});
     print(">\n");
 
-    // print function
-    print("print_fn: ");
-    print("expect(<function>)=<");
+    // print function / class / instance: an instance lists its fields
+    print("print_fn: expect(<function>)=<");
     print(fn(){});
     print(">\n");
+    print("print_class: expect(<class Box>)=<");
+    print(Box);
+    print(">\n");
+    print("print_instance: expect(Box{v: 42})=<");
+    print(Box());
+    print(">\n");
 
-    print("print: all passed\n");
+    // print iterator: the cursor position and the container type follow the placeholder
+    var it = iter([1, 2]);
+    print("print_iter: expect(<iterator 0 of Array>)=<");
+    print(it);
+    print("> expect(<iterator 1 of Array>)=<");
+    next(it);
+    print(it);
+    print(">\n");
+
+    // println appends exactly one newline
+    print("print_ln: expect(7 <newline>)=<");
+    println(7);
+    print(">");
+
+    print("\nprint: all passed\n");
     return 0;
 }

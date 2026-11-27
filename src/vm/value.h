@@ -1,9 +1,11 @@
 #pragma once
 
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <optional>
 #include <string_view>
 #include <type_traits>
@@ -34,8 +36,6 @@ class VM;
 using NativeFunction = void(*)(VM* vm, int argc);
 
 // TODO: 标出哪些操作会触发 GC.
-
-// TODO: 给 Value 提供格式化打印
 
 // NOTE: In a well-formed program the payload of a Value is always valid, never a null
 // pointer; the empty value is always represented by Null.
@@ -493,6 +493,11 @@ public:
     /// once the container is exhausted.
     Value next();
 
+    /// Returns the number of elements produced so far.
+    int index() const { return index_; }
+    /// Returns the Array or Map being iterated.
+    const Object* container() const { return container_; }
+
 private:
     Object* container_; // array or map;
     int index_;
@@ -759,4 +764,52 @@ inline std::optional<T> Value::as() const {
     }
 }
 
+namespace detail {
+
+std::string format_value(const Value& val, bool show_type, std::size_t max_width);
+
+} // namespace detail
+
 }
+
+namespace std {
+
+/**
+ * @brief `std::formatter` specialisation of Zeta::Value.
+ *
+ * Format specifier grammar: `[t][width]`
+ *  - `{}` renders the value alone, i.e. what `print` outputs;
+ *  - `{:t}` also renders the semantic type, e.g. `Int(42)`;
+ *  - `{:40}` truncates the rendering to at most 40 characters, marking the cut with `...`;
+ *  - `{:t40}` combines both, which is the form used by error messages.
+ */
+template<>
+struct formatter<Zeta::Value, char> {
+    constexpr auto parse(std::format_parse_context& ctx) -> std::format_parse_context::iterator {
+        auto it = ctx.begin();
+        const auto last = ctx.end();
+        if (it != last && *it == 't') {
+            show_type_ = true;
+            ++it;
+        }
+        while (it != last && *it >= '0' && *it <= '9') {
+            max_width_ = max_width_ * 10 + static_cast<std::size_t>(*it - '0');
+            ++it;
+        }
+        if (it != last && *it != '}') {
+            throw std::format_error("Value format: expected 't', a width or '}'");
+        }
+        return it;
+    }
+
+    auto format(const Zeta::Value& val, std::format_context& ctx) const -> std::format_context::iterator {
+        return std::format_to(ctx.out(), "{}",
+                              Zeta::detail::format_value(val, show_type_, max_width_));
+    }
+
+private:
+    bool show_type_ = false;
+    std::size_t max_width_ = 0;
+};
+
+} // namespace std
