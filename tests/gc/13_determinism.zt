@@ -25,7 +25,7 @@ fn main() {
         }
         s = s + a[7];
         if (i % 3 == 0) {
-            m[intern("m" + str(i % 100))] = a;
+            m["m" + str(i % 100)] = a;
         }
         i = i + 1;
         churn(2);

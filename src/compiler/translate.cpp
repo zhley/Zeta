@@ -633,11 +633,10 @@ void Translator::visit(AST::MapExp& map_exp) {
     push_opcode(Opcode::LoadConst);
     push_4b(make_const_idx(CompileValue((int64_t)map_exp.entries.size())));
     call_builtin(Builtin::NewMap);
-    for(auto& pair : map_exp.entries){
+    for(auto& entry : map_exp.entries){
         push_opcode(Opcode::Dup);
-        push_opcode(Opcode::LoadConst);
-        push_4b(make_const_idx(CompileValue(pair.first)));
-        pair.second->accept(*this);
+        entry.first->accept(*this);
+        entry.second->accept(*this);
         push_opcode(Opcode::IndexSet);
     }
 }
@@ -685,10 +684,11 @@ void Translator::visit(AST::ArrayLitExp& array_lit_exp) {
 
 void Translator::visit(AST::MapLitExp& map_lit_exp) {
     record_lineno(map_lit_exp.line);
-    std::vector<std::pair<std::string, CompileValue>>* m = new std::vector<std::pair<std::string, CompileValue>>();
-    for(auto& pair : map_lit_exp.entries){
-        auto val = get_value(pair.second.get());
-        m->emplace_back(pair.first, std::move(*val));
+    std::vector<std::pair<CompileValue, CompileValue>>* m = new std::vector<std::pair<CompileValue, CompileValue>>();
+    for(auto& entry : map_lit_exp.entries){
+        auto key = get_value(entry.first.get());
+        auto val = get_value(entry.second.get());
+        m->emplace_back(std::move(*key), std::move(*val));
     }
     push_opcode(Opcode::LoadConst);
     push_4b(make_const_idx(CompileValue(m)));
@@ -719,10 +719,11 @@ std::unique_ptr<CompileValue> Translator::get_value(const AST::LiteralExp* exp) 
         }
         case AST::LiteralExp::LiteralType::Map: {
             auto map_exp = static_cast<const AST::MapLitExp*>(exp);
-            std::vector<std::pair<std::string, CompileValue>>* m = new std::vector<std::pair<std::string, CompileValue>>();
-            for(auto& pair : map_exp->entries){
-                auto val = get_value(pair.second.get());
-                m->emplace_back(pair.first, std::move(*val));
+            std::vector<std::pair<CompileValue, CompileValue>>* m = new std::vector<std::pair<CompileValue, CompileValue>>();
+            for(auto& entry : map_exp->entries){
+                auto key = get_value(entry.first.get());
+                auto val = get_value(entry.second.get());
+                m->emplace_back(std::move(*key), std::move(*val));
             }
             return std::make_unique<CompileValue>(m);
         }

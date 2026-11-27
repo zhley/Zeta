@@ -19,7 +19,7 @@ fn main() {
     var i = 0;
     while (i < 500) {
         kept_arr.add(i);
-        kept_map[intern(str(i))] = i * 2;
+        kept_map[str(i)] = i * 2;
         kept_str = kept_str + "a";
         if (i % 25 == 0) {
             churn(2000);
@@ -34,7 +34,7 @@ fn main() {
     i = 0;
     while (i < 500) {
         assert(kept_arr[i] == i);
-        assert(kept_map[intern(str(i))] == i * 2);
+        assert(kept_map[str(i)] == i * 2);
         i = i + 1;
     }
 

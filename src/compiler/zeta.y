@@ -25,7 +25,7 @@
         using VarDecList = std::vector<std::unique_ptr<Zeta::AST::VarDec>>;
         using StmtList = std::vector<std::unique_ptr<Zeta::AST::Stmt>>;
         using ExpList = std::vector<std::unique_ptr<Zeta::AST::Exp>>;
-        using MapEntryList = std::vector<std::pair<std::string, std::unique_ptr<Zeta::AST::Exp>>>;
+        using MapEntryList = std::vector<std::pair<std::unique_ptr<Zeta::AST::Exp>, std::unique_ptr<Zeta::AST::Exp>>>;
         using ParamList = std::vector<std::string>;
     }
 
@@ -96,7 +96,7 @@
 %type <std::unique_ptr<Zeta::AST::Exp>> Exp Literal ArrayLit MapLit FuncLit
 %type <Zeta::ParserTypes::ExpList> ArgList ElemList
 %type <Zeta::ParserTypes::MapEntryList> MapElemList
-%type <std::pair<std::string, std::unique_ptr<Zeta::AST::Exp>>> MapElem
+%type <std::pair<std::unique_ptr<Zeta::AST::Exp>, std::unique_ptr<Zeta::AST::Exp>>> MapElem
 
 %%
 Program: ImportList DecList { auto p = std::make_unique<Program>(); SET_POS(p, @$); p->imports = std::move($1); p->decs = std::move($2); $$ = std::move(p); root = std::move($$); }
@@ -206,8 +206,9 @@ Literal: INT { auto e = std::make_unique<IntLitExp>(); SET_POS(e, @$); e->value 
     | MapLit { $1 = try_exp_fold(std::move($1)); $$ = std::move($1); }
     | FuncLit { $1 = try_exp_fold(std::move($1)); $$ = std::move($1); }
     ;
-ArrayLit: LB ElemList RB { auto e = std::make_unique<ArrayExp>(); SET_POS(e, @$); e->elements = std::move($2); $$ = std::move(e); }
-    | LB RB { auto e = std::make_unique<ArrayExp>(); SET_POS(e, @$); $$ = std::move(e); }
+ArrayLit: LB RB { auto e = std::make_unique<ArrayExp>(); SET_POS(e, @$); $$ = std::move(e); }
+    | LB Exp RB { auto e = std::make_unique<ArrayExp>(); SET_POS(e, @$); e->elements.push_back(std::move($2)); $$ = std::move(e); }
+    | LB Exp COMMA ElemList RB { auto e = std::make_unique<ArrayExp>(); SET_POS(e, @$); e->elements.push_back(std::move($2)); e->elements.insert(e->elements.end(), std::make_move_iterator($4.begin()), std::make_move_iterator($4.end())); $$ = std::move(e); }
     ;
 ElemList: ElemList COMMA Exp { $1.push_back(std::move($3)); $$ = std::move($1); }
     | Exp { Zeta::ParserTypes::ExpList t; t.push_back(std::move($1)); $$ = std::move(t); }
@@ -218,8 +219,13 @@ MapLit: LC MapElemList RC { auto e = std::make_unique<MapExp>(); SET_POS(e, @$);
 MapElemList: MapElemList COMMA MapElem { $1.push_back(std::move($3)); $$ = std::move($1); }
     | MapElem { Zeta::ParserTypes::MapEntryList t; t.push_back(std::move($1)); $$ = std::move(t); }
     ;
-MapElem: ID COLON Exp { $$ = std::make_pair(std::move($1), std::move($3)); }
-    | STR COLON Exp { $$ = std::make_pair(std::move($1), std::move($3)); }
+MapElem: ID COLON Exp { auto key = std::make_unique<StrLitExp>(); SET_POS(key, @1); key->value = std::move($1); $$ = std::make_pair(std::move(key), std::move($3)); }
+    | INT COLON Exp { auto key = std::make_unique<IntLitExp>(); SET_POS(key, @1); key->value = $1; $$ = std::make_pair(std::move(key), std::move($3)); }
+    | FLOAT COLON Exp { auto key = std::make_unique<FloatLitExp>(); SET_POS(key, @1); key->value = $1; $$ = std::make_pair(std::move(key), std::move($3)); }
+    | STR COLON Exp { auto key = std::make_unique<StrLitExp>(); SET_POS(key, @1); key->value = std::move($1); $$ = std::make_pair(std::move(key), std::move($3)); }
+    | BOOL COLON Exp { auto key = std::make_unique<BoolLitExp>(); SET_POS(key, @1); key->value = $1; $$ = std::make_pair(std::move(key), std::move($3)); }
+    | NULL_ COLON Exp { auto key = std::make_unique<NullLitExp>(); SET_POS(key, @1); $$ = std::make_pair(std::move(key), std::move($3)); }
+    | LB Exp RB COLON Exp { $$ = std::make_pair(std::move($2), std::move($5)); }
     ;
 FuncLit: FN LP ParamList RP BlockStmt { auto f = std::make_unique<FuncLitExp>(); SET_POS(f, @$); f->params = std::move($3); $5->is_func_body = true; f->body = std::move($5); $$ = std::move(f); }
     | FN LP RP BlockStmt { auto f = std::make_unique<FuncLitExp>(); SET_POS(f, @$); $4->is_func_body = true; f->body = std::move($4); $$ = std::move(f); }
@@ -555,7 +561,7 @@ std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp
             auto* map_exp = static_cast<Zeta::AST::MapExp*>(exp.get());
             bool all_literal = true;
             for(const auto& entry : map_exp->entries){
-                if(entry.second->type != Zeta::AST::Exp::ExpType::Literal){
+                if(entry.first->type != Zeta::AST::Exp::ExpType::Literal || entry.second->type != Zeta::AST::Exp::ExpType::Literal){
                     all_literal = false;
                     break;
                 }
@@ -565,7 +571,9 @@ std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp
                 out->line = line;
                 out->column = column;
                 for(auto& entry : map_exp->entries){
-                    out->entries.emplace_back(std::move(entry.first), std::unique_ptr<Zeta::AST::LiteralExp>(static_cast<Zeta::AST::LiteralExp*>(entry.second.release())));
+                    out->entries.emplace_back(
+                        std::unique_ptr<Zeta::AST::LiteralExp>(static_cast<Zeta::AST::LiteralExp*>(entry.first.release())),
+                        std::unique_ptr<Zeta::AST::LiteralExp>(static_cast<Zeta::AST::LiteralExp*>(entry.second.release())));
                 }
                 return std::move(out);
             }

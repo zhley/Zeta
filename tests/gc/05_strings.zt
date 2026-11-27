@@ -1,4 +1,4 @@
-// GC: GC-managed string objects (StrObj), string interning, and big
+// GC: GC-managed string objects (StrObj), StrObj map keys, and big
 // strings whose backing block (> 512 B) is allocated in the old
 // generation directly.
 
@@ -41,16 +41,20 @@ fn main() {
     assert(big.len() == 810);
     assert(big == "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789");
 
-    // interned strings: identity is preserved across collections
-    var k1 = intern("same-key");
-    var k2 = intern("same-key");
-    assert(k1 is k2);
+    // runtime-built strings are StrObj values, and a map keys them by content: a freshly
+    // built StrObj of the same content finds the entry even after collections moved both
+    var k1 = "same" + "-key";
+    var k2 = "same" + "-key";
+    assert(k1 == k2);
+    var keyed = map(0);
+    keyed[k1] = 1;
+    assert(keyed[k2] == 1);
 
-    // interned strings as map keys, with churn between stores
+    // StrObj keys, with churn between stores
     var m = {:};
     i = 0;
     while (i < 200) {
-        m[intern("key-" + str(i))] = i;
+        m["key-" + str(i)] = i;
         if (i % 20 == 0) {
             churn(2000);
         }
@@ -60,7 +64,7 @@ fn main() {
     assert(m.size() == 200);
     i = 0;
     while (i < 200) {
-        assert(m[intern("key-" + str(i))] == i);
+        assert(m["key-" + str(i)] == i);
         i = i + 1;
     }
 

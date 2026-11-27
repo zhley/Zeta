@@ -285,7 +285,7 @@ public:
 class MapExp: public Exp {
 public:
     ACCEPT
-    std::vector<std::pair<std::string, std::unique_ptr<Exp>>> entries;
+    std::vector<std::pair<std::unique_ptr<Exp>, std::unique_ptr<Exp>>> entries;
 
     MapExp() { type = ExpType::Map; }
 };
@@ -347,7 +347,7 @@ public:
 class MapLitExp: public LiteralExp {
 public:
     ACCEPT
-    std::vector<std::pair<std::string, std::unique_ptr<LiteralExp>>> entries;
+    std::vector<std::pair<std::unique_ptr<LiteralExp>, std::unique_ptr<LiteralExp>>> entries;
 
     MapLitExp() { Exp::type = ExpType::Literal; type = LiteralType::Map; }
 };

@@ -227,9 +227,8 @@ Remarks:
  - Member functions of Object subclasses (constructors included): whenever the body may
    trigger a GC and `this` is still used afterwards, the lock must be taken before the first
    possible GC and held until the last use of `this`.
- - The forwarding pointer of an object lives in its header (Object::forward_), as a heap offset
-   in 8-byte units, which lets a 32-bit field address a heap of up to 32 GiB. Offset 0 is the
-   eden area, so 0 can be used to mean "not forwarded".
+ - The forwarding pointer of an object lives in its header (Object::forward_), pointing at the
+   new location of the object; nullptr means "not forwarded".
  - Designed for 64-bit architectures; whether 32-bit works is doubtful.
 */
 
@@ -250,9 +249,7 @@ public:
     requires (std::is_base_of_v<Object, T> && !std::is_same_v<T, Block>)
     T* allocate(Args&&... args) {
         Object* obj = allocate_impl(sizeof(T));
-        obj->age_ = 0;
-        obj->marked_ = false;
-        obj->forward_ = 0;
+        init_header(obj);
         if (!locked_) {
             Value v(static_cast<T*>(obj));
             assert(newborn_ == nullptr);
@@ -327,7 +324,11 @@ private:
 
     Value* newborn_ = nullptr; // point to the object that has just been allocated, but not yet returned to the caller
 
+    uint32_t next_id_ = 1; // identity of the next allocated object
+
     AdoptedArray adopted_user_data_;
+
+    void init_header(Object* obj);
 
     bool is_young(void* obj);
     bool is_old(void* obj);

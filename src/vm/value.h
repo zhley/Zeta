@@ -35,6 +35,8 @@ using NativeFunction = void(*)(VM* vm, int argc);
 
 // TODO: 标出哪些操作会触发 GC.
 
+// TODO: 给 Value 提供格式化打印
+
 // NOTE: In a well-formed program the payload of a Value is always valid, never a null
 // pointer; the empty value is always represented by Null.
 // 16 Bytes
@@ -134,7 +136,7 @@ struct Value {
     explicit operator bool() const;
 
     /// Whether the value is a GC-managed object.
-    bool is_object() const { return (static_cast<uint8_t>(type) & 0xF0) != 0; }
+    bool is_object() const { return (static_cast<uint8_t>(type) >> 4) == 0x01; }
 
     // NOTE: the 11 semantic types of the language. Each predicate accepts every internal
     // representation of its semantic type, e.g. is_string() accepts both the interned
@@ -248,13 +250,13 @@ private:
  * pointer stored in a Value of a GC type points at an Object, and a garbage collection may
  * move it, so such pointers must not be cached across allocations.
  */
-// 8 Bytes
+// 16 Bytes
 class Object {
 public:
     friend class GC;
 
     enum class Type : uint8_t {
-        Block, // 16-byte header, followed by size() payload bytes
+        Block, // 24-byte header, followed by size() payload bytes
         Array,
         Map,
         Class,
@@ -266,24 +268,26 @@ public:
 
     /// Returns the runtime type of the object.
     Type type() const { return type_; }
+    /// Returns the identity of the object: assigned at allocation and preserved by a
+    /// collection, so it is the value Map uses to hash an object key.
+    uint32_t id() const { return id_; }
 
 protected:
     Object(Type t) : type_(t) {}
 
 private:
-    // header (8 bytes)
+    // header (16 bytes)
     Type type_;
     // for GC
     uint8_t age_;
     bool marked_;
     uint8_t reserved_;
-    // Heap offset of the object after a copy, in 8-byte units; 0 if it was
-    // not moved. 8-byte units allow addressing a heap of up to 32 GiB.
-    uint32_t forward_; 
+    uint32_t id_;
+    Object* forward_; // the new location of the object after a copy, nullptr if not moved
 };
 
 // Block can only be allocated by GC::allocate_block().
-// (16 + size) Bytes
+// (24 + size) Bytes
 class Block : public Object {
 public:
     friend class GC;
@@ -311,7 +315,7 @@ private:
  *
  * Create one with VM::new_array().
  */
-// 32 Bytes
+// 40 Bytes
 class Array : public Object {
 public:
     friend class GC;
@@ -351,24 +355,24 @@ private:
     Array(GC* gc, uint32_t size);
 };
 
-// TODO: 目前 Map 只能用驻留字符串查找, 不符合 Zeta 语义层面不区分两种字符串的要求; 
-// intern 内置方法删掉; 
-// Map 对所有的 key 一律驻留, 如果产生大量随机字符串插入 Map 会导致驻留表膨胀.
-
 /**
- * @brief A hash map from interned String keys to Values, allocated on the GC heap.
+ * @brief A hash map from Values to Values, allocated on the GC heap.
+ *
+ * Keys can be of any type and are compared by type and payload; the one exception is that
+ * a String and a StrObj holding the same content denote the same key. Object keys are
+ * therefore compared by identity, not by _equals or by content.
  *
  * Create one with VM::new_map().
  */
-// 40 Bytes
+// 48 Bytes
 class Map : public Object {
 public:
     friend class GC;
     friend class Iterator;
 
-    /// One key/value slot; keys are always interned strings.
+    /// One key/value slot.
     struct Entry {
-        String* key;
+        Value key;
         Value value;
     };
 
@@ -377,19 +381,19 @@ public:
 
     /// Inserts @p value under @p key, replacing any previous binding.
     /// @note May trigger a garbage collection
-    void set(String* key, const Value& value);
+    void set(const Value& key, const Value& value);
     /// Returns the value bound to @p key, or std::nullopt when it is absent.
-    std::optional<Value> get(String* key) const;
+    std::optional<Value> get(const Value& key) const;
     /// Whether @p key is bound to a value.
-    bool contains(String* key) const;
+    bool contains(const Value& key) const;
     /// Removes @p key; returns whether it was present.
-    bool remove(String* key);
+    bool remove(const Value& key);
 
     /// Visits every entry in unspecified order.
     /// @note The callback must not modify the map, because every write has to go through
     ///       the GC write barrier.
     template<typename F>
-    requires std::is_invocable_v<F, String*, const Value&> || std::is_invocable_v<F, String*, Value>
+    requires std::is_invocable_v<F, const Value&, const Value&> || std::is_invocable_v<F, const Value&, Value>
     void for_each(F&& f) const {
         Entry* entries = (Entry*)(data_->data());
         for(uint32_t i = 0; i < capacity_; i++){
@@ -399,15 +403,8 @@ public:
         }
     }
 
-    /// Hash function applied to keys.
-    static uint32_t hash(const String* str) {
-        return str->hash();
-    }
-    /// Key equality; interning makes the pointer comparison sufficient in practice.
-    static bool equal(const String* a, const String* b) {
-        // String interning ensures that the second path is generally not triggered
-        return a == b || (a->length() == b->length() && std::memcmp(a->data(), b->data(), a->length()) == 0); 
-    }
+    static uint32_t hash(const Value& key);
+    static bool equal(const Value& a, const Value& b);
 
 private:
     Block* data_;
@@ -416,8 +413,8 @@ private:
     uint32_t deleted_cnt_;
     GC* gc_;
 
-    inline static String* const kEmpty = nullptr;
-    inline static String* const kDeleted = reinterpret_cast<String*>(0x1);
+    static const Value kEmpty;
+    static const Value kDeleted;
 
     Map(GC* gc);
     Map(GC* gc, uint32_t capacity);
@@ -427,7 +424,7 @@ private:
 /**
  * @brief A Zeta class object, allocated on the GC heap.
  */
-// 40 Bytes
+// 48 Bytes
 class Class : public Object {
 public:
     friend class GC;
@@ -441,6 +438,8 @@ public:
     const Map* fields() const { return fields_; }
     /// Return the map of the methods declared by this class.
     const Map* methods() const { return methods_; }
+    /// Returns the method declared by this class under @p method_name, or std::nullopt.
+    std::optional<Value> get_method(String* method_name) const { return methods_->get(Value(method_name)); }
 
 private:
     String* name_;
@@ -456,7 +455,7 @@ private:
  *
  * Create one with VM::new_instance().
  */
-// 24 Bytes
+// 32 Bytes
 class Instance : public Object {
 public:
     friend class GC;
@@ -467,10 +466,10 @@ public:
     const Map* fields() const { return fields_; }
 
     /// Returns the value of field @p field_name, or std::nullopt when it does not exist.
-    std::optional<Value> get_field(String* field_name) const { return fields_->get(field_name); }
+    std::optional<Value> get_field(String* field_name) const { return fields_->get(Value(field_name)); }
     /// Sets field @p field_name.
     /// @note May trigger a garbage collection.
-    void set_field(String* field_name, const Value& value) { fields_->set(field_name, value); }
+    void set_field(String* field_name, const Value& value) { fields_->set(Value(field_name), value); }
 
 private:
     Class* cls_;
@@ -485,33 +484,14 @@ private:
  * Iterator objects are created and driven by the VM; Zeta code only sees them as instance
  * values.
  */
-// 24 Bytes
+// 32 Bytes
 class Iterator : public Object {
 public:
     friend class GC;
 
-    Value next(Value end) {
-        if (container_->type() == Object::Type::Array) {
-            Array* arr = static_cast<Array*>(container_);
-            if (index_ < arr->size()) {
-                return arr->get(index_++);
-            } else {
-                return end;
-            }
-        } else if (container_->type() == Object::Type::Map) {
-            Map* map = static_cast<Map*>(container_);
-            while (index_ < map->capacity_) {
-                Map::Entry* entries = (Map::Entry*)(map->data_->data());
-                if (entries[index_].key != Map::kEmpty && entries[index_].key != Map::kDeleted) {
-                    return Value(entries[index_++].key);
-                }
-                index_++;
-            }
-            return end;
-        }
-        assert(false);
-        return end;
-    }
+    /// Returns the next element of an Array or the next key of a Map, and an Error value
+    /// once the container is exhausted.
+    Value next();
 
 private:
     Object* container_; // array or map;
@@ -526,7 +506,7 @@ private:
  * StrObj is used for strings created at runtime (VM::new_str_obj()); it is semantically a
  * String, and can be turned into an interned String with VM::intern_string(StrObj*).
  */
-// 24 Bytes
+// 32 Bytes
 class StrObj : public Object {
 public:
     friend class GC;
@@ -535,10 +515,13 @@ public:
     const char* data() const { return static_cast<char*>(data_->data()); }
     /// Returns the length in bytes, excluding the terminating null character.
     uint32_t length() const { return length_; }
+    /// Returns the cached hash of the content.
+    uint32_t hash() const { return hash_; }
 
 private:
     Block* data_;
     uint32_t length_;
+    uint32_t hash_;
 
     StrObj(GC* gc, const char* str, uint32_t len);
     StrObj(GC* gc, std::string_view str1, std::string_view str2);

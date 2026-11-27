@@ -12,8 +12,6 @@
 namespace Zeta {
 
 #define ALIGN8(size) (((size) + 7) & ~7)
-#define HEAP_OFFSET(ptr) ((uint32_t)(((char*)(ptr) - (char*)heap_) >> 3))
-#define HEAP_PTR(offset) ((void*)((char*)heap_ + ((size_t)offset << 3)))
 
 GC::GC(VM* vm) : vm_(vm), remembered_set_(512) {
     max_heap_size_ = static_cast<size_t>(vm->config_.max_heap_size) * 1024;
@@ -53,12 +51,17 @@ GC::~GC() {
     }
 }
 
+void GC::init_header(Object* obj) {
+    obj->age_ = 0;
+    obj->marked_ = false;
+    obj->forward_ = nullptr;
+    obj->id_ = next_id_++;
+}
+
 Block* GC::allocate_block(int size, Block::ElemType elem_type) {
     size = ALIGN8(size);
     Object* obj = allocate_impl(sizeof(Block) + size);
-    obj->age_ = 0;
-    obj->marked_ = false;
-    obj->forward_ = 0;
+    init_header(obj);
     Block* block = new (obj) Block(size, elem_type);
     return block;
 }
@@ -305,7 +308,7 @@ void GC::minor_gc() {
         // copy to to-space / old generation
         Object* new_obj = (Object*)target_ptr;
         std::memcpy(new_obj, obj, obj_size);
-        obj->forward_ = HEAP_OFFSET(new_obj);
+        obj->forward_ = new_obj;
         trace(obj, [&worklist, this, &new_obj](Object** child){
             if(is_young(*child) && !(*child)->marked_) {
                 (*child)->marked_ = true;
@@ -320,7 +323,7 @@ void GC::minor_gc() {
         cur_old_ptr_ = prev_old_ptr;
         for(int i = 0; i < worklist.size(); ++i) {
             worklist[i]->marked_ = false;
-            worklist[i]->forward_ = 0;
+            worklist[i]->forward_ = nullptr;
         }
         full_gc();
         return;
@@ -329,11 +332,11 @@ void GC::minor_gc() {
     // update references
     for(auto& root: roots) {
         assert((*root)->forward_);
-        *root = (Object*)HEAP_PTR((*root)->forward_);
+        *root = (*root)->forward_;
     }
     remembered_set_.for_each([this](Object** field){
         assert((*field)->forward_);
-        *field = (Object*)HEAP_PTR((*field)->forward_);
+        *field = (*field)->forward_;
     });
     remembered_set_.erase_if([this](Object** field){
         return !is_young(*field);
@@ -345,11 +348,11 @@ void GC::minor_gc() {
         trace(obj, [this](Object** child){
             if(is_young(*child)) {
                 assert((*child)->forward_);
-                *child = (Object*)HEAP_PTR((*child)->forward_);
+                *child = (*child)->forward_;
             }
         });
         obj->marked_ = false;
-        obj->forward_ = 0;
+        obj->forward_ = nullptr;
         scan += size(obj);
     }
     scan = prev_old_ptr;
@@ -358,14 +361,14 @@ void GC::minor_gc() {
         trace(obj, [this](Object** child){
             if(is_young(*child)) {
                 assert((*child)->forward_);
-                *child = (Object*)HEAP_PTR((*child)->forward_);
+                *child = (*child)->forward_;
                 if (is_young(*child)) {
                     remembered_set_.insert(child);
                 }
             }
         });
         obj->marked_ = false;
-        obj->forward_ = 0;
+        obj->forward_ = nullptr;
         scan += size(obj);
     }
 
@@ -475,26 +478,26 @@ void GC::full_gc(){
     }
     char* compact_ptr = (char*)old_start_;
     for(auto& obj : worklist){
-        obj->forward_ = HEAP_OFFSET(compact_ptr);
+        obj->forward_ = (Object*)compact_ptr;
         compact_ptr += size(obj);
     }
 
     // update references
     for(auto& root : roots){
-        *root = (Object*)HEAP_PTR((*root)->forward_);
+        *root = (*root)->forward_;
     }
     for(auto& obj : worklist){
         trace(obj, [this](Object** child){
-            *child = (Object*)HEAP_PTR((*child)->forward_);
+            *child = (*child)->forward_;
         });
     }
 
     // compact
     for(auto& obj : worklist){
-        Object* new_obj = (Object*)HEAP_PTR(obj->forward_);
+        Object* new_obj = obj->forward_;
         std::memmove(new_obj, obj, size(obj));
         new_obj->marked_ = false;
-        new_obj->forward_ = 0;
+        new_obj->forward_ = nullptr;
     }
 
     cur_old_ptr_ = compact_ptr;
@@ -572,8 +575,9 @@ void GC::trace(Object* obj, F&& f) {
                     Map::Entry* entries = (Map::Entry*)(blk->data());
                     uint32_t capacity = blk->size() / sizeof(Map::Entry);
                     for(uint32_t i = 0; i < capacity; i++){
-                        if(entries[i].key != Map::kEmpty && entries[i].key != Map::kDeleted && entries[i].value.is_object()){
-                            f(&entries[i].value.object_v);
+                        if(entries[i].key != Map::kEmpty && entries[i].key != Map::kDeleted){
+                            if (entries[i].key.is_object()) f(&entries[i].key.object_v);
+                            if (entries[i].value.is_object()) f(&entries[i].value.object_v);
                         }
                     }
                     break;
@@ -585,11 +589,13 @@ void GC::trace(Object* obj, F&& f) {
         }
         case Object::Type::Array: {
             Array* arr = static_cast<Array*>(obj);
+            assert(arr->data_ != nullptr);
             f((Object**)(&(arr->data_)));
             break;
         }
         case Object::Type::Map: {
             Map* map = static_cast<Map*>(obj);
+            assert(map->data_ != nullptr);
             f((Object**)(&(map->data_)));
             break;
         }

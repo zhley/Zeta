@@ -45,7 +45,7 @@ fn main() {
     var m = {:};
     i = 0;
     while (i < 200) {
-        m[intern("k" + str(i))] = i;
+        m["k" + str(i)] = i;
         i = i + 1;
     }
     var seen = 0;

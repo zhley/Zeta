@@ -45,10 +45,9 @@ tests/
 │   ├── 01_print.zt         # 打印输出 (与 01_print.expected 比对)
 │   ├── 01_print.expected   # 01_print.zt 的期望输出
 │   ├── 02_array.zt
-│   ├── 03_map.zt
+│   ├── 03_map.zt           # 任意类型键 / 计算键 / 对象身份键
 │   ├── 04_iter_next.zt
 │   ├── 05_error_check.zt
-│   ├── 06_intern.zt
 │   ├── 07_input.zt         # 标准输入 (runner 自动喂值)
 │   ├── 08_type.zt          # type() 类型名
 │   └── 09_conversions.zt   # int()/float()/str() 转换
@@ -70,7 +69,7 @@ tests/
     ├── 02_retained_structure.zt # 保留结构 (链表/树) 跨 GC 存活
     ├── 03_old_young.zt     # 老年代对象引用新生代 (remembered set)
     ├── 04_cycles.zt        # 循环引用图跨 GC 存活
-    ├── 05_strings.zt       # StrObj 拼接 / intern / 大字符串
+    ├── 05_strings.zt       # StrObj 拼接 / StrObj 作为 Map 键 / 大字符串
     ├── 06_instances.zt     # 继承实例 churn, 字段与方法分派
     ├── 07_recursion.zt     # 深递归: 栈帧局部变量为根
     ├── 08_iterators.zt     # 迭代器跨 GC 存活
@@ -79,6 +78,7 @@ tests/
     ├── 11_oom.zt           # 超限堆 → 干净报错退出 (exit 2, -i 8 -m 64)
     ├── 12_heap_growth.zt   # 堆增长 (-i 4 -m 1024)
     ├── 13_determinism.zt   # 不同堆配置下输出一致 (多参数对比)
+    ├── 14_map_keys.zt      # 任意类型键 (含对象身份键) 跨 GC 存活
     ├── gc_mod.zt           # 09 的辅助模块 (不作为测试运行)
     ├── run_gc.sh           # GC 测试运行脚本 (bash)
     └── run_gc.ps1          # GC 测试运行脚本 (powershell)

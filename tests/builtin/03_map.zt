@@ -44,6 +44,44 @@ fn main() {
     m3[str_obj] = "hello";
     assert(m3["greeting"] == "hello");
 
+    // keys of any type; the type is part of the key
+    var typed = {1: "int", 1.5: "float", "1": "str", true: "bool", null: "null"};
+    assert(typed.size() == 5);
+    assert(typed[1] == "int" && typed[1.5] == "float" && typed["1"] == "str");
+    assert(typed[true] == "bool" && typed[null] == "null");
+    // 1 and 1.0 are distinct keys
+    typed[1.0] = "float-one";
+    assert(typed[1] == "int" && typed[1.0] == "float-one" && typed.size() == 6);
+    // duplicate literal keys collapse, the last one wins
+    var dup = {1: "a", 1: "b"};
+    assert(dup.size() == 1 && dup[1] == "b");
+
+    // computed keys
+    var suffix = "-key";
+    var calc = {["a" + suffix]: 1, [1 + 1]: 2};
+    assert(calc["a-key"] == 1 && calc[2] == 2);
+    var bkey = true;
+    calc[bkey] = 3;
+    assert(calc[true] == 3 && calc.size() == 3);
+
+    // object keys compare by identity
+    var k1 = [1];
+    var k2 = [1];
+    var by_identity = map(0);
+    by_identity[k1] = "first";
+    by_identity[k2] = "second";
+    assert(by_identity[k1] == "first" && by_identity[k2] == "second");
+    assert(by_identity.size() == 2);
+
+    // iteration yields keys of any type, usable for lookup
+    var seen = 0;
+    for (key : typed) {
+        if (typed[key] != null) {
+            seen = seen + 1;
+        }
+    }
+    assert(seen == typed.size());
+
     print("map: all passed\n");
     return 0;
 }

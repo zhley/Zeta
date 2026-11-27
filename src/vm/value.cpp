@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "gc.h"
+#include "vm.h"
 
 namespace Zeta {
 
@@ -68,7 +69,7 @@ Map::Map(GC* gc) : Object(Object::Type::Map), capacity_(8), size_(0), deleted_cn
     gc->lock();
     Block* blk = gc->allocate_block(capacity_ * sizeof(Entry), Block::ElemType::Map);
     gc->write_barrier(this, (Object**)(&data_), blk);
-    std::memset(data_->data(), 0, data_->size());
+    std::memset(data_->data(), 0xFF, data_->size());
     gc->unlock();
 } 
 
@@ -78,11 +79,66 @@ Map::Map(GC* gc, uint32_t min_capacity) : Object(Object::Type::Map), size_(0), d
     while(capacity_ < min_capacity) capacity_ <<= 1;
     Block* blk = gc->allocate_block(capacity_ * sizeof(Entry), Block::ElemType::Map);
     gc->write_barrier(this, (Object**)(&data_), blk);
-    std::memset(data_->data(), 0, data_->size());
+    std::memset(data_->data(), 0xFF, data_->size());
     gc->unlock();
 }
 
-void Map::set(String* key, const Value& value){
+const Value Map::kEmpty = [](){ Value v; v.type = static_cast<Value::Type>(0xFF); v.val = UINT64_MAX; return v; }();
+const Value Map::kDeleted = [](){ Value v; v.type = static_cast<Value::Type>(0xFE); v.val = 0; return v; }();
+
+// TODO: Array 和 Map 的改成逐元素的哈希和相等
+uint32_t Map::hash(const Value& key) {
+    switch (key.type) {
+        case Value::Type::String: return key.string_v->hash();
+        case Value::Type::StrObj: return key.str_obj_v->hash();
+        case Value::Type::Null: return 0x0d000721;
+        case Value::Type::Int: return static_cast<uint32_t>(key.int_v ^ (key.int_v >> 32));
+        case Value::Type::Float: {
+            if (key.float_v == 0.0) return 0;
+            uint64_t bits = std::bit_cast<uint64_t>(key.float_v);
+            return static_cast<uint32_t>(bits ^ (bits >> 32));
+        }
+        case Value::Type::Bool: return key.bool_v ? 3141592653u : 2718281828u;
+        case Value::Type::Function: return Utils::hash_pointer(key.func_v);
+        case Value::Type::NativeFunc: return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(key.native_func_v) >> 3);
+        case Value::Type::NativeClass: return Utils::hash_pointer(key.native_class_v);
+        case Value::Type::Error: return Utils::hash_pointer(key.error_v);
+        case Value::Type::Array: return key.array_v->id() * 2654435761u;
+        case Value::Type::Map: return key.map_v->id() * 2654435761u;
+        case Value::Type::Class: return key.class_v->id() * 2654435761u;
+        case Value::Type::Instance: return key.instance_v->id() * 2654435761u;
+        case Value::Type::Iterator: return key.iterator_v->id() * 2654435761u;
+        case Value::Type::UserData: return key.user_data_v->id() * 2654435761u;
+    }
+    assert(false);
+    return 0;
+}
+
+bool Map::equal(const Value& a, const Value& b) {
+    if (a == b) return true;
+    switch (a.type) {
+        case Value::Type::String: {
+            if (b.type == Value::Type::String) {
+                assert(!(a.string_v->length() == b.string_v->length() && std::strcmp(a.string_v->data(), b.string_v->data()) == 0));
+                return false;
+            } else if (b.type == Value::Type::StrObj) {
+                return std::strcmp(a.string_v->data(), b.str_obj_v->data()) == 0;
+            }
+            return false;
+        }
+        case Value::Type::StrObj: {
+            if (b.type == Value::Type::StrObj) {
+                return std::strcmp(a.str_obj_v->data(), b.str_obj_v->data()) == 0;
+            } else if (b.type == Value::Type::String) {
+                return std::strcmp(a.str_obj_v->data(), b.string_v->data()) == 0;
+            }
+            return false;
+        }
+        default: return false;
+    }
+}
+
+void Map::set(const Value& key, const Value& value){
     gc_->lock();
     if((size_ + deleted_cnt_) * 2 > capacity_){
         rehash(capacity_ * 2);
@@ -91,7 +147,7 @@ void Map::set(String* key, const Value& value){
     uint32_t first_deleted = capacity_;
     Entry* entries = (Entry*)(data_->data());
     while(entries[idx].key != kEmpty){
-        if(entries[idx].key == key){
+        if(equal(entries[idx].key, key)){
             gc_->write_barrier(data_, &entries[idx].value, value);
             gc_->unlock();
             return;
@@ -105,17 +161,17 @@ void Map::set(String* key, const Value& value){
         idx = first_deleted;
         deleted_cnt_--;
     }
-    entries[idx].key = key;
+    gc_->write_barrier(data_, &entries[idx].key, key);
     gc_->write_barrier(data_, &entries[idx].value, value);
     size_++;
     gc_->unlock();
 }
 
-std::optional<Value> Map::get(String* key) const{
+std::optional<Value> Map::get(const Value& key) const{
     uint32_t idx = hash(key) & (capacity_ - 1);
     Entry* entries = (Entry*)(data_->data());
     while(entries[idx].key != kEmpty){
-        if(entries[idx].key == key){
+        if(equal(entries[idx].key, key)){
             return std::optional<Value>(entries[idx].value);
         }
         idx = (idx + 1) & (capacity_ - 1);
@@ -123,11 +179,11 @@ std::optional<Value> Map::get(String* key) const{
     return std::nullopt;
 }
 
-bool Map::contains(String* key) const {
+bool Map::contains(const Value& key) const {
     uint32_t idx = hash(key) & (capacity_ - 1);
     Entry* entries = (Entry*)(data_->data());
     while(entries[idx].key != kEmpty){
-        if(entries[idx].key == key){
+        if(equal(entries[idx].key, key)){
             return true;
         }
         idx = (idx + 1) & (capacity_ - 1);
@@ -135,12 +191,12 @@ bool Map::contains(String* key) const {
     return false;
 }
 
-bool Map::remove(String* key){
+bool Map::remove(const Value& key){
     uint32_t idx = hash(key) & (capacity_ - 1);
     Entry* entries = (Entry*)(data_->data());
     while(entries[idx].key != kEmpty){
-        if(entries[idx].key == key){
-            entries[idx].key = kDeleted;
+        if(equal(entries[idx].key, key)){
+            gc_->write_barrier(data_, &entries[idx].key, kDeleted);
             size_--;
             deleted_cnt_++;
             return true;
@@ -159,7 +215,7 @@ void Map::rehash(uint32_t new_capacity){
 
     capacity_ = new_capacity;
     Block* new_data = gc_->allocate_block(capacity_ * sizeof(Entry), Block::ElemType::Map);
-    std::memset(new_data->data(), 0, new_data->size());
+    std::memset(new_data->data(), 0xFF, new_data->size());
     gc_->write_barrier(this, (Object**)(&data_), new_data);
     Entry* entries = (Entry*)(data_->data());
     size_ = 0;
@@ -171,7 +227,7 @@ void Map::rehash(uint32_t new_capacity){
             while(entries[idx].key != kEmpty){
                 idx = (idx + 1) & (capacity_ - 1);
             }
-            entries[idx].key = old_entries[i].key;
+            gc_->write_barrier(data_, &entries[idx].key, old_entries[i].key);
             gc_->write_barrier(data_, &entries[idx].value, old_entries[i].value);
             size_++;
         }
@@ -193,7 +249,7 @@ Instance::Instance(GC* gc, Class* cls) : Object(Object::Type::Instance) {
     Map* fields = gc->allocate<Map>(gc, cls->fields()->size());
     Class* classes = cls;
     while(classes) {
-        classes->fields()->for_each([&fields](String* key, const Value& value){
+        classes->fields()->for_each([&fields](const Value& key, const Value& value){
             if(!fields->contains(key)) {
                 fields->set(key, value);
             }
@@ -210,6 +266,29 @@ Iterator::Iterator(GC* gc, Object* container) : Object(Type::Iterator), index_(0
     gc->write_barrier(this, &this->container_, container);
 }
 
+Value Iterator::next() {
+    if (container_->type() == Object::Type::Array) {
+        Array* arr = static_cast<Array*>(container_);
+        if (index_ < arr->size()) {
+            return arr->get(index_++);
+        } else {
+            return Value::make_error(ZETA_STRING("End"));
+        }
+    } else if (container_->type() == Object::Type::Map) {
+        Map* map = static_cast<Map*>(container_);
+        while (index_ < map->capacity_) {
+            Map::Entry* entries = (Map::Entry*)(map->data_->data());
+            if (entries[index_].key != Map::kEmpty && entries[index_].key != Map::kDeleted) {
+                return Value(entries[index_++].key);
+            }
+            index_++;
+        }
+        return Value::make_error(ZETA_STRING("End"));
+    }
+    assert(false);
+    return Value::make_error(ZETA_STRING("End"));
+}
+
 // String object
 StrObj::StrObj(GC* gc, const char* str, uint32_t len) : Object(Object::Type::StrObj), length_(len) {
     gc->lock();
@@ -217,6 +296,7 @@ StrObj::StrObj(GC* gc, const char* str, uint32_t len) : Object(Object::Type::Str
     std::memcpy(blk->data(), str, len);
     ((char*)blk->data())[len] = '\0';
     gc->write_barrier(this, (Object**)(&data_), blk);
+    hash_ = Utils::hash_string(static_cast<const char*>(data_->data()), length_);
     gc->unlock();
 }
 
@@ -227,6 +307,7 @@ StrObj::StrObj(GC* gc, std::string_view str1, std::string_view str2) : Object(Ob
     std::memcpy((char*)blk->data() + str1.length(), str2.data(), str2.length());
     ((char*)blk->data())[length_] = '\0';
     gc->write_barrier(this, (Object**)(&data_), blk);
+    hash_ = Utils::hash_string(static_cast<const char*>(data_->data()), length_);
     gc->unlock();
 }
 

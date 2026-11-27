@@ -81,12 +81,11 @@ enum class Builtin : uint8_t {
     Input       = 0x06,
     Error       = 0x07,
     Check       = 0x08,
-    Intern      = 0x09,
-    Type        = 0x0A,
-    Int         = 0x0B,
-    Float       = 0x0C,
-    Str         = 0x0D,
-    Assert      = 0x0E
+    Type        = 0x09,
+    Int         = 0x0A,
+    Float       = 0x0B,
+    Str         = 0x0C,
+    Assert      = 0x0D
 };
 
 struct BuiltinDesc {
@@ -106,7 +105,6 @@ inline constexpr BuiltinDesc kBuiltinTable[] = {
     {Builtin::Input, "input", 1},
     {Builtin::Error, "error", 0},
     {Builtin::Check, "check", 0},
-    {Builtin::Intern, "intern", 0},
     {Builtin::Type, "type", 0},
     {Builtin::Int, "int", 0},
     {Builtin::Float, "float", 0},
@@ -144,7 +142,7 @@ struct CompileValue{
         bool bool_value;
         std::string* str_value;
         std::vector<CompileValue>* array_value;
-        std::vector<std::pair<std::string, CompileValue>>* map_value;
+        std::vector<std::pair<CompileValue, CompileValue>>* map_value;
         CompileFunction* func_value;
         CompileClass* class_value;
     }; // TODO: 可改用 std::variant
@@ -155,7 +153,7 @@ struct CompileValue{
     CompileValue(bool b) : type(Type::Bool), bool_value(b) {}
     CompileValue(const std::string& s) : type(Type::String), str_value(new std::string(s)) {}
     CompileValue(std::vector<CompileValue>* arr) : type(Type::Array), array_value(arr) {}
-    CompileValue(std::vector<std::pair<std::string, CompileValue>>* m) : type(Type::Map), map_value(m) {}
+    CompileValue(std::vector<std::pair<CompileValue, CompileValue>>* m) : type(Type::Map), map_value(m) {}
     CompileValue(CompileFunction* f) : type(Type::Function), func_value(f) {}
     CompileValue(CompileClass* c) : type(Type::Class), class_value(c) {}
     ~CompileValue() {
@@ -176,7 +174,7 @@ struct CompileValue{
             case Type::Bool:        bool_value = other.bool_value; break;
             case Type::String:      str_value = new std::string(*other.str_value); break;
             case Type::Array:       array_value = new std::vector<CompileValue>(*other.array_value); break;
-            case Type::Map:         map_value = new std::vector<std::pair<std::string, CompileValue>>(*other.map_value); break;
+            case Type::Map:         map_value = new std::vector<std::pair<CompileValue, CompileValue>>(*other.map_value); break;
             case Type::Function:    func_value = new CompileFunction(*other.func_value); break;
             case Type::Class:       class_value = new CompileClass(*other.class_value); break;
             default: break;

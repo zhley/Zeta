@@ -1,0 +1,68 @@
+// ARGS: -i 8 -m 512
+// GC: Map keys of every kind must survive collections. Primitives are keyed by
+// value, strings by content, and objects by identity; the identity is an
+// allocation-time id, so it must stay the same when a collection moves the
+// object, and the entry must stay reachable afterwards.
+
+class Point {
+    var v = 0;
+
+    fn _init(value) {
+        this.v = value;
+        return this;
+    }
+}
+
+fn churn(n) {
+    var i = 0;
+    while (i < n) {
+        var a = [i, i + 1, i + 2, i + 3];
+        var m = {x: i, y: str(i)};
+        var s = "garbage-" + str(i);
+        i = i + 1;
+    }
+}
+
+fn main() {
+    var keys = array(0);
+    var m = {:};
+    var i = 0;
+    while (i < 50) {
+        var arr = [i];
+        var obj = {n: i};
+        var p = Point(i);
+        keys.add(arr);
+        keys.add(obj);
+        keys.add(p);
+        m[arr] = i;
+        m[obj] = i * 2;
+        m[p] = i * 3;
+        m[i] = i;
+        m["k" + str(i)] = i;
+        i = i + 1;
+    }
+    assert(m.size() == 250);
+
+    // move every key; only the array keeps them reachable
+    churn(20000);
+
+    var sum = 0;
+    i = 0;
+    while (i < 50) {
+        sum = sum + m[keys[i * 3]] + m[keys[i * 3 + 1]] + m[keys[i * 3 + 2]];
+        sum = sum + m[i] + m["k" + str(i)];
+        i = i + 1;
+    }
+    assert(sum == 9800);
+
+    // iteration still visits every entry, and each yielded key is usable for lookup
+    var walked = 0;
+    for (k : m) {
+        walked = walked + 1;
+        assert(m[k] != null);
+    }
+    assert(walked == 250);
+
+    print("gc_map_keys: all passed\n");
+    return 0;
+}

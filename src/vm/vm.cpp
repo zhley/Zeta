@@ -34,8 +34,6 @@ todolist:
 
 namespace Zeta {
 
-#define ZETA_STRING(str) string_table_.get_pre_interned(StringTable::GET_PRE_INDEX(str))
-
 namespace {
 
 // TODO: 要改
@@ -137,7 +135,7 @@ void VM::register_native_method(const std::string& method_name, NativeFunction m
         return;
     }
     Class* cls = class_val.class_v; 
-    cls->methods_->set(intern_string(method_name), Value(method));
+    cls->methods_->set(Value(intern_string(method_name)), Value(method));
 }
 
 int VM::register_native_class(std::unique_ptr<NativeClass> native_type) {
@@ -275,7 +273,7 @@ void VM::call_method(String* method_name, int argc) {
             Instance* inst = obj_val.instance_v;
             const Class* cls = inst->cls();
             while(cls) {
-                auto method_val_opt = cls->methods_->get(method_name);
+                auto method_val_opt = cls->get_method(method_name);
                 if(method_val_opt.has_value()) {
                     Value method_val = *method_val_opt;
                     if(method_val.type == Value::Type::NativeFunc) {
@@ -335,7 +333,7 @@ void VM::new_instance(int argc) {
             Class* cls = class_val.class_v;
             Instance* instance = gc_->allocate<Instance>(gc_.get(), cls);
             // call constructor if exists
-            auto ctor_val_opt = cls->methods_->get(ZETA_STRING("_init"));
+            auto ctor_val_opt = cls->get_method(ZETA_STRING("_init"));
             if(ctor_val_opt.has_value()) {
                 push(Value(instance));
                 gc_->unlock();
@@ -485,7 +483,7 @@ bool VM::import_module_impl(const Module* module) {
             case CompileValue::Type::Map: {
                 Map* map = gc_->allocate<Map>(gc_.get(), compile_value.map_value->size());
                 for(const auto& [key, val] : *compile_value.map_value) {
-                    map->set(intern_string(key), self(self, val));
+                    map->set(self(self, key), self(self, val));
                 }
                 return Value(map);
             }
@@ -503,13 +501,13 @@ bool VM::import_module_impl(const Module* module) {
                 Map* fields = gc_->allocate<Map>(gc_.get(), compile_value.class_value->fields.size());
                 Map* methods = gc_->allocate<Map>(gc_.get(), compile_value.class_value->methods.size());
                 for(const auto& [field_name, field_val] : compile_value.class_value->fields) {
-                    fields->set(intern_string(field_name), self(self, field_val));
+                    fields->set(Value(intern_string(field_name)), self(self, field_val));
                 }
                 for(const auto& [method_name, method_val] : compile_value.class_value->methods) {
                     uint32_t routine_index = module_info.proto_base_index + method_val.proto_index;
                     assert(routine_index < routines_.size());
                     Routine* func = routines_[routine_index].get();
-                    methods->set(intern_string(method_name), Value(func));
+                    methods->set(Value(intern_string(method_name)), Value(func));
                 }
                 Class* cls = gc_->allocate<Class>(gc_.get(), name, nullptr, fields, methods);
                 return Value(cls);
@@ -674,7 +672,7 @@ bool VM::import_module_impl(const Module* module) {
         Value& class_val = global_[it->second.index];
         if(class_val.type != Value::Type::Class) continue;
         Class* cls = class_val.class_v;
-        cls->methods_->for_each([cls](const String*, Value value) {
+        cls->methods()->for_each([cls](const Value& key, Value value) {
             if(value.type == Value::Type::Function) {
                 value.func_v->owner_class = cls;
             }
@@ -1068,18 +1066,30 @@ void VM::execute() {
                         PUSH(Value(b.type == Value::Type::Bool && a.bool_v == b.bool_v));
                         break;
                     }
-                    case Value::Type::String:
-                    case Value::Type::StrObj: {
-                        if(!b.is_string()) {
+                    case Value::Type::String: {
+                        if (b.type == Value::Type::String) {
+                            assert(!(a.string_v->length() == b.string_v->length() && std::strcmp(a.string_v->data(), b.string_v->data()) == 0));
                             PUSH(Value(false));
+                        } else if (b.type == Value::Type::StrObj) {
+                            PUSH(Value(a.string_v->length() == b.str_obj_v->length() && std::strcmp(a.string_v->data(), b.str_obj_v->data()) == 0));
                         } else {
-                            PUSH(Value(*a.as<std::string_view>() == *b.as<std::string_view>()));
+                            PUSH(Value(false));
+                        }
+                        break;
+                    }
+                    case Value::Type::StrObj: {
+                        if (b.type == Value::Type::String) {
+                            PUSH(Value(a.str_obj_v->length() == b.string_v->length() && std::strcmp(a.str_obj_v->data(), b.string_v->data()) == 0));
+                        } else if (b.type == Value::Type::StrObj) {
+                            PUSH(Value(a.str_obj_v->length() == b.str_obj_v->length() && std::strcmp(a.str_obj_v->data(), b.str_obj_v->data()) == 0));
+                        } else {
+                            PUSH(Value(false));
                         }
                         break;
                     }
                     case Value::Type::Instance: {
                         Instance* a_inst = a.instance_v;
-                        auto equals_method_opt = a_inst->cls()->methods()->get(ZETA_STRING("_equals"));
+                        auto equals_method_opt = a_inst->cls()->get_method(ZETA_STRING("_equals"));
                         if(!equals_method_opt.has_value()) {
                             PUSH(Value(false));
                         } else {
@@ -1167,7 +1177,7 @@ void VM::execute() {
                     }
                     case Value::Type::Instance: {
                         Instance* a_inst = a.instance_v;
-                        auto equals_method_opt = a_inst->cls()->methods()->get(ZETA_STRING("_equals"));
+                        auto equals_method_opt = a_inst->cls()->get_method(ZETA_STRING("_equals"));
                         if(!equals_method_opt.has_value()) {
                             PUSH(Value(true));
                         } else {
@@ -1321,7 +1331,7 @@ void VM::execute() {
                     gc_->lock();
                     Class* cls = callee.class_v;
                     Instance* instance = gc_->allocate<Instance>(gc_.get(), cls);
-                    auto constructor = cls->methods_->get(ZETA_STRING("_init"));
+                    auto constructor = cls->get_method(ZETA_STRING("_init"));
                     if(constructor.has_value()) {
                         Value constructor_val = *constructor;
                         if (constructor_val.type == Value::Type::Function) {
@@ -1379,7 +1389,7 @@ void VM::execute() {
                 String* field_name = name_val.string_v;
                 if(obj_val.type == Value::Type::Instance) {
                     Instance* instance = obj_val.instance_v;
-                    auto field_val_opt = instance->fields()->get(field_name);
+                    auto field_val_opt = instance->get_field(field_name);
                     if(!field_val_opt.has_value()) {
                         throw RuntimeException(Error::Type::Name, std::format("[op]GetField: field \"{}\" not found in instance of class \"{}\"", field_name->data_, instance->cls()->name()->data()));
                     }
@@ -1477,7 +1487,7 @@ void VM::execute() {
                         const Class* cls = instance->cls();
                         std::optional<Value> method_val_opt;
                         while(cls) {
-                            method_val_opt = cls->methods_->get(method_name);
+                            method_val_opt = cls->get_method(method_name);
                             if(method_val_opt.has_value()) {
                                 break;
                             }
@@ -1492,7 +1502,7 @@ void VM::execute() {
                     }
                     case Value::Type::Class: {
                         Class* cls = obj_val.class_v;
-                        auto method_val_opt = cls->methods_->get(method_name);
+                        auto method_val_opt = cls->get_method(method_name);
                         if(!method_val_opt.has_value()) {
                             throw RuntimeException(Error::Type::Name, std::format("[op]CallMethod: method \"{}\" not found in class \"{}\"", method_name->data_, cls->name_->data_));
                         }
@@ -1539,7 +1549,7 @@ void VM::execute() {
                 }
                 std::optional<Value> method_val_opt;
                 while(super_class) {
-                    method_val_opt = super_class->methods_->get(method_name);
+                    method_val_opt = super_class->get_method(method_name);
                     if(method_val_opt.has_value()) {
                         break;
                     }
@@ -1567,17 +1577,10 @@ void VM::execute() {
                     PUSH(arr->get(idx));
                 } else if(obj_val.type == Value::Type::Map) {
                     Map* map = obj_val.map_v;
-                    String* key;
-                    if(index.type == Value::Type::String) {
-                        key = index.string_v;
-                    } else if(index.type == Value::Type::StrObj) {
-                        key = intern_string(index.str_obj_v);
-                    } else {
-                        throw RuntimeException(Error::Type::Type, std::format("[op]IndexGet: map key must be a String, got {}", type_name(index)->data()));
-                    }
-                    auto val_opt = map->get(key);
+                    auto val_opt = map->get(index);
                     if(!val_opt.has_value()) {
-                        throw RuntimeException(Error::Type::Name, std::format("[op]IndexGet: key \"{}\" not found in map", key->data_));
+                        // TODO: 给 Value 提供格式化打印后打印 key.
+                        throw RuntimeException(Error::Type::Name, std::format("[op]IndexGet: key not found in map"));
                     }
                     PUSH(val_opt.value());
                 } else {
@@ -1601,15 +1604,7 @@ void VM::execute() {
                     arr->set(idx, value);
                 } else if(obj_val.type == Value::Type::Map) {
                     Map* map = obj_val.map_v;
-                    String* key;
-                    if(index.type == Value::Type::String) {
-                        key = index.string_v;
-                    } else if(index.type == Value::Type::StrObj) {
-                        key = intern_string(index.str_obj_v);
-                    } else {
-                        throw RuntimeException(Error::Type::Type, std::format("[op]IndexSet: map key must be a String, got {}", type_name(index)->data()));
-                    }
-                    map->set(key, value);
+                    map->set(index, value);
                 } else {
                     throw RuntimeException(Error::Type::Type, std::format("[op]IndexSet: expects an Array or Map value, got {}", type_name(obj_val)->data()));
                 }
@@ -1638,7 +1633,7 @@ void VM::execute() {
                             PUSH(Value(iter));
                         } else if (obj_val.type == Value::Type::Instance) {
                             Instance* instance = obj_val.instance_v;
-                            auto iter_method_opt = instance->cls()->methods()->get(ZETA_STRING("_iter"));
+                            auto iter_method_opt = instance->cls()->get_method(ZETA_STRING("_iter"));
                             if(!iter_method_opt.has_value()) {
                                 throw RuntimeException(Error::Type::Name, std::format("[builtin]iter: class \"{}\" does not have an _iter method with 0 arguments", instance->cls()->name()->data()));
                             }
@@ -1655,11 +1650,11 @@ void VM::execute() {
                         Value iter_val = POP();
                         if(iter_val.type == Value::Type::Iterator) {
                             Iterator* iter = iter_val.iterator_v;
-                            Value next_val = iter->next(Value::make_error(ZETA_STRING("End")));
+                            Value next_val = iter->next();
                             PUSH(next_val);
                         } else if (iter_val.type == Value::Type::Instance) {
                             Instance* instance = iter_val.instance_v;
-                            auto next_method_opt = instance->cls()->methods()->get(ZETA_STRING("_next"));
+                            auto next_method_opt = instance->cls()->get_method(ZETA_STRING("_next"));
                             if(!next_method_opt.has_value()) {
                                 throw RuntimeException(Error::Type::Name, std::format("[builtin]next: class \"{}\" does not have a _next method with 0 arguments", instance->cls()->name()->data()));
                             }
@@ -1724,19 +1719,6 @@ void VM::execute() {
                     case Builtin::Check: {
                         Value val = POP();
                         PUSH(Value(!val.is_error()));
-                        break;
-                    }
-                    case Builtin::Intern: {
-                        Value str_val = POP();
-                        if(str_val.type == Value::Type::String) {
-                            PUSH(str_val);
-                            break;
-                        }
-                        if(str_val.type != Value::Type::StrObj) {
-                            throw RuntimeException(Error::Type::Type, std::format("[builtin]intern: expects a StrObj value, got {}", type_name(str_val)->data()));
-                        }
-                        String* interned_str = intern_string(str_val.str_obj_v);
-                        PUSH(Value(interned_str));
                         break;
                     }
                     case Builtin::Type: {

@@ -135,8 +135,7 @@ void serialize_module(const Module* module, const std::string& path, std::string
             case CompileValue::Type::Map: {
                 write_uint32(val.map_value->size());
                 for(const auto& [key, value] : *val.map_value){
-                    uint32_t key_idx = get_string_index(key);
-                    write_uint32(key_idx);
+                    self(self, key);
                     self(self, value);
                 }
                 break;
@@ -357,13 +356,10 @@ std::unique_ptr<Module> deserialize_module(const std::string& path, std::string*
                 uint32_t map_size;
                 std::memcpy(&map_size, ptr, sizeof(map_size));
                 ptr += sizeof(map_size);
-                auto m = new std::vector<std::pair<std::string, CompileValue>>();
+                auto m = new std::vector<std::pair<CompileValue, CompileValue>>();
                 m->reserve(map_size);
                 for(uint32_t i = 0; i < map_size; ++i){
-                    uint32_t key_idx;
-                    std::memcpy(&key_idx, ptr, sizeof(key_idx));
-                    ptr += sizeof(key_idx);
-                    std::string key = string_table[key_idx];
+                    CompileValue key = self(self);
                     CompileValue value = self(self);
                     m->emplace_back(std::move(key), std::move(value));
                 }
@@ -585,7 +581,9 @@ static void print_compile_value(std::ostream& os, const CompileValue& val, int i
             if (val.map_value && !val.map_value->empty()) {
                 os << "\n";
                 for (size_t i = 0; i < val.map_value->size(); ++i) {
-                    os << pad << "  " << (*val.map_value)[i].first << ": ";
+                    os << pad << "  ";
+                    print_compile_value(os, (*val.map_value)[i].first, indent + 2);
+                    os << ": ";
                     print_compile_value(os, (*val.map_value)[i].second, indent + 2);
                     if (i + 1 < val.map_value->size()) os << ",";
                     os << "\n";
@@ -659,7 +657,6 @@ static const char* builtin_name(uint8_t id) {
         case Builtin::Input:    return "Input";
         case Builtin::Error:    return "Error";
         case Builtin::Check:    return "Check";
-        case Builtin::Intern:   return "Intern";
         default:                return "???";
     }
 }

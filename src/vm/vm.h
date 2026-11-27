@@ -18,7 +18,7 @@
 #define ZETA_DEFAULT_STACK_SIZE 1024
 /// Default initial heap size, in KiB.
 #define ZETA_DEFAULT_INIT_HEAP_SIZE 1024
-/// Default maximum heap size, in KiB: 32 GiB, the largest heap the GC can address.
+/// Default maximum heap size, in KiB.
 #define ZETA_DEFAULT_MAX_HEAP_SIZE (32 * 1024 * 1024)
 
 namespace Zeta {
@@ -558,12 +558,14 @@ private:
         return left > 0 ? routine->line_info[left - 1].second : 0;
     }
 
+public:
+    // internal use only
     class StringTable {
         #define ZETA_PRE_STRING_LIST(X) \
+            X(_init) \
             X(_iter) \
             X(_next) \
             X(_equals) \
-            X(_init) \
             X(size) \
             X(add) \
             X(len) \
@@ -660,6 +662,8 @@ private:
     };
 
     static StringTable string_table_;
+
+    #define ZETA_STRING(str) VM::string_table_.get_pre_interned(VM::StringTable::GET_PRE_INDEX(str))
 };
 
 /**
