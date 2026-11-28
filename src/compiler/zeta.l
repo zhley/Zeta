@@ -32,7 +32,7 @@
 %}
 
 NEWLINE     \n
-BLANK       [ \t\r]+
+BLANK       [ \t\r\v\f]+
 SEMI        ;
 DOT         \.
 COMMA       ,

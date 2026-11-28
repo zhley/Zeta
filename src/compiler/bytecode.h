@@ -84,8 +84,9 @@ enum class Builtin : uint8_t {
     Type        = 0x09,
     Int         = 0x0A,
     Float       = 0x0B,
-    Str         = 0x0C,
-    Assert      = 0x0D
+    Bool        = 0x0C,
+    Str         = 0x0D,
+    Assert      = 0x0E
 };
 
 struct BuiltinDesc {
@@ -108,6 +109,7 @@ inline constexpr BuiltinDesc kBuiltinTable[] = {
     {Builtin::Type, "type", 0},
     {Builtin::Int, "int", 0},
     {Builtin::Float, "float", 0},
+    {Builtin::Bool, "bool", 0},
     {Builtin::Str, "str", 0},
     {Builtin::Assert, "assert", 0}
 };

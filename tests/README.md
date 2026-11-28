@@ -123,8 +123,8 @@ bash tests/cpp/run_cpp.sh
 
 - 每个测试包含 `main()` 函数作为入口。
 - 使用内置函数 `assert()` 验证, 而不是手动维护 pass/fail 计数。
-- **`assert()` 只接受 Bool 类型的条件**: 非 Bool 会报 `[Runtime Error][line N]: Assert: condition must be a boolean`。因此需要把表达式转为比较/`is`/`check()` 等 Bool 形式后再断言 (注意 `&&`/`||` 返回的是操作数值本身, 不一定为 Bool)。
-- 断言失败时 VM 打印 `[Runtime Error][line N]: Assertion failed` 并立即终止, 不会打印汇总行。
+- **`assert()` 按真值判断**: 任意类型都可以作为条件 (0/`null`/空串/空数组为假), 因此可以直接 `assert(expr)`; 需要严格判类型时用 `is`/`type()` 等比较后再断言 (注意 `&&`/`||` 返回的是操作数值本身)。
+- 断言失败时 VM 打印 `[Runtime Error][line N]: assert: assertion failed, condition is <值>` 并立即终止, 不会打印汇总行。
 - 所有断言通过后, 输出类似 `tests_name: all passed` 的汇总行。
 - 退出码约定: `0` = 成功, `1` = 本地错误, `2` = VM 异常 (如堆超限), `3` = 运行时错误 (如断言失败)。`test.sh` / `test.ps1` 对每个普通用例同时要求退出码为 `0` 且输出含 `all passed`。
 - `builtin/01_print.zt` 校验 `print()` 的精确输出: 其输出须与 `tests/builtin/01_print.expected` 逐字节一致 (由 `test.sh` 比对)。

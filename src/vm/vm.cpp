@@ -13,6 +13,7 @@
 #include "compiler/bytecode.h"
 #include "compiler/compiler.h"
 #include "vm/gc.h"
+#include "vm/utils.h"
 #include "vm/value.h"
 
 // NOTE: The VM does not validate the modules it is given: every input module is assumed to
@@ -1604,7 +1605,6 @@ void VM::execute() {
                 PUSH(*(cur_frame_->top - 1));
                 break;
             }
-            // TODO: 内置函数内部错误有些是可恢复的, 应该返回错误码而不是报运行时错误. 有些使用断言的地方应改成运行时错误.
             case Opcode::CallBuiltin: {
                 uint8_t builtin_id;
                 READ_BYTE(builtin_id);
@@ -1628,7 +1628,7 @@ void VM::execute() {
                         } else if (obj_val.type == Value::Type::UserData) {
                             CALL_USERDATA_METHOD(obj_val, ZETA_STRING("_iter"), 0);
                         } else {
-                            throw RuntimeException(Error::Type::Type, std::format("[builtin]iter: expects an Array, Map, Instance or UserData value, got {:t64}", obj_val));
+                            throw RuntimeException(Error::Type::Type, std::format("[builtin]iter: expects an <Array>, <Map>, <Instance> value, got {:t64}", obj_val));
                         }
                         break;
                     }
@@ -1649,25 +1649,25 @@ void VM::execute() {
                         } else if (iter_val.type == Value::Type::UserData) {
                             CALL_USERDATA_METHOD(iter_val, ZETA_STRING("_next"), 0);
                         } else {
-                            throw RuntimeException(Error::Type::Type, std::format("[builtin]next: expects an Iterator, Instance or UserData value, got {:t64}", iter_val));
+                            throw RuntimeException(Error::Type::Type, std::format("[builtin]next: expects an iterator <Instance> value, got {:t64}", iter_val));
                         }
                         break;
                     }
                     case Builtin::NewArray: {
                         Value size_val = POP();
-                        assert(size_val.type == Value::Type::Int);
-                        int64_t size = size_val.int_v;
-                        assert(size >= 0);
-                        Array* arr = gc_->allocate<Array>(gc_.get(), static_cast<uint32_t>(size));
+                        if (size_val.type != Value::Type::Int || size_val.int_v < 0) { // TODO: 可能需要防止溢出 32 位
+                            throw RuntimeException(Error::Type::Type, std::format("[builtin]array: expects a non-negative and Int value for size, got {:t64}", size_val));
+                        }
+                        Array* arr = gc_->allocate<Array>(gc_.get(), static_cast<uint32_t>(size_val.int_v));
                         PUSH(Value(arr));
                         break;
                     }
                     case Builtin::NewMap: {
                         Value size_val = POP();
-                        assert(size_val.type == Value::Type::Int);
-                        int64_t size = size_val.int_v;
-                        assert(size >= 0);
-                        Map* map = gc_->allocate<Map>(gc_.get(), static_cast<uint32_t>(size));
+                        if (size_val.type != Value::Type::Int || size_val.int_v < 0) { // TODO: 可能需要防止溢出 32 位
+                            throw RuntimeException(Error::Type::Type, std::format("[builtin]map: expects a non-negative and Int value for size, got {:t64}", size_val));
+                        }
+                        Map* map = gc_->allocate<Map>(gc_.get(), static_cast<uint32_t>(size_val.int_v));
                         PUSH(Value(map));
                         break;
                     }
@@ -1679,7 +1679,8 @@ void VM::execute() {
                     }
                     case Builtin::Println: {
                         Value val = POP();
-                        PUSH(Value::kNull); // println does not return a value, so we push null to maintain stack balance
+                        PUSH(Value::kNull);
+                        // TODO: 也应改成直接函数调用
                         std::cout << std::format("{}\n", val);
                         break;
                     }
@@ -1719,11 +1720,12 @@ void VM::execute() {
                             PUSH(Value(static_cast<int64_t>(val.float_v)));
                         } else if(val.type == Value::Type::Bool) {
                             PUSH(Value(static_cast<int64_t>(val.bool_v ? 1 : 0)));
-                        } else if(val.is_string()) {
-                            try {
-                                PUSH(Value(static_cast<int64_t>(std::stoll(std::string(*val.as<std::string_view>())))));
-                            } catch(const std::exception&) {
-                                throw RuntimeException(Error::Type::Conversion, std::format("[builtin]int: cannot parse \"{}\" as an Int", *val.as<std::string_view>()));
+                        } else if(auto text_opt = val.as<std::string_view>()) {
+                            auto res_opt = Utils::str_to_int(*text_opt);
+                            if (res_opt.has_value()) {
+                                PUSH(Value(*res_opt));
+                            } else {
+                                throw RuntimeException(Error::Type::Conversion, std::format("[builtin]int: cannot parse \"{}\" as an Int", *text_opt));
                             }
                         } else {
                             throw RuntimeException(Error::Type::Conversion, std::format("[builtin]int: cannot convert {:t64} to an Int", val));
@@ -1732,49 +1734,41 @@ void VM::execute() {
                     }
                     case Builtin::Float: {
                         Value val = POP();
-                        if(val.type == Value::Type::Float) {
+                        if (val.type == Value::Type::Float) {
                             PUSH(val);
-                        } else if(val.type == Value::Type::Int) {
+                        } else if (val.type == Value::Type::Int) {
                             PUSH(Value(static_cast<double>(val.int_v)));
-                        } else if(val.type == Value::Type::Bool) {
+                        } else if (val.type == Value::Type::Bool) {
                             PUSH(Value(static_cast<double>(val.bool_v ? 1 : 0)));
-                        } else if(val.is_string()) {
-                            try {
-                                PUSH(Value(std::stod(std::string(*val.as<std::string_view>()))));
-                            } catch(const std::exception&) {
-                                throw RuntimeException(Error::Type::Conversion, std::format("[builtin]float: cannot parse \"{}\" as a Float", *val.as<std::string_view>()));
+                        } else if (auto text_opt = val.as<std::string_view>()) {
+                            auto res_opt = Utils::str_to_float(*text_opt);
+                            if (res_opt.has_value()) {
+                                PUSH(Value(*res_opt));
+                            } else {
+                                throw RuntimeException(Error::Type::Conversion, std::format("[builtin]float: cannot parse \"{}\" as a Float", *text_opt));
                             }
                         } else {
                             throw RuntimeException(Error::Type::Conversion, std::format("[builtin]float: cannot convert {:t64} to a Float", val));
                         }
                         break;
                     }
+                    case Builtin::Bool: {
+                        Value val = POP();
+                        PUSH(Value(static_cast<bool>(val)));
+                        break;
+                    }
                     case Builtin::Str: {
                         Value val = POP();
-                        if(val.type == Value::Type::Int) {
-                            std::string str = std::to_string(val.int_v);
-                            StrObj* str_obj = gc_->allocate<StrObj>(gc_.get(), str.c_str(), str.size());
-                            PUSH(Value(str_obj));
-                        } else if(val.type == Value::Type::Float) {
-                            std::string str = std::to_string(val.float_v);
-                            StrObj* str_obj = gc_->allocate<StrObj>(gc_.get(), str.c_str(), str.size());
-                            PUSH(Value(str_obj));
-                        } else if(val.type == Value::Type::Bool) {
-                            PUSH(Value(val.bool_v ? ZETA_STRING("true") : ZETA_STRING("false")));
-                        } else if(val.type == Value::Type::Null) {
-                            PUSH(Value(ZETA_STRING("null")));
-                        } else {
-                            throw RuntimeException(Error::Type::Conversion, std::format("[builtin]str: cannot convert {:t64} to a String", val));
-                        }
+                        // TODO: 使用 std::format 性能不好, 应该直接调函数.
+                        std::string str = std::format("{}", val);
+                        StrObj* str_obj = gc_->allocate<StrObj>(gc_.get(), str.c_str(), str.size());
+                        PUSH(Value(str_obj));
                         break;
                     }
                     case Builtin::Assert: {
                         Value condition = POP();
-                        if(condition.type != Value::Type::Bool) {
-                            throw RuntimeException(Error::Type::Type, std::format("[builtin]assert: condition must be a Bool, got {:t64}", condition));
-                        }
-                        if(!condition.bool_v) {
-                            throw RuntimeException(Error::Type::Assertion, "[builtin]assert: assertion failed");
+                        if(!condition) {
+                            throw RuntimeException(Error::Type::Assertion, std::format("[builtin]assert: assertion failed, condition is {:t64}", condition));
                         }
                         PUSH(Value::kNull); 
                         break;
