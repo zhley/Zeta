@@ -250,16 +250,14 @@ public:
     T* allocate(Args&&... args) {
         Object* obj = allocate_impl(sizeof(T));
         init_header(obj);
-        if (!locked_) {
-            Value v(static_cast<T*>(obj));
-            assert(newborn_ == nullptr);
-            newborn_ = &v;
-            new (obj) T(std::forward<Args>(args)...); // GC may be triggered when returning here
-            newborn_ = nullptr;
-            return static_cast<T*>(v.object_v);
-        } else {
-            return new (obj) T(std::forward<Args>(args)...); 
-        }
+        lock();
+        new (obj) T(std::forward<Args>(args)...); 
+        Value v(static_cast<T*>(obj));
+        assert(newborn_ == nullptr);
+        newborn_ = &v;
+        unlock(); // GC may be triggered
+        newborn_ = nullptr;
+        return static_cast<T*>(v.object_v);
     }
 
     Block* allocate_block(int size, Block::ElemType elem_type);
@@ -332,6 +330,7 @@ public:
             static_assert(std::is_same_v<T, void>, "Unsupported type for GC::clone");
         }
         Value v(static_cast<T*>(new_obj));
+        assert(newborn_ == nullptr);
         newborn_ = &v;
         unlock();
         newborn_ = nullptr;
@@ -444,7 +443,6 @@ private:
     template<typename F>
     requires std::is_invocable_v<F, Object**>
     static void trace(Object* obj, F&& f);
-
 };
 
 }

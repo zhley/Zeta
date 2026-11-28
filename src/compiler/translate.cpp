@@ -23,6 +23,8 @@
 
 // TODO: 检查代码生成策略是否保证了栈平衡
 
+// TODO: 加入格式化字符串支持, 比如 println(f"Hello, {name}!")
+
 namespace Zeta {
 
 void ScopeManager::enter_scope() {
