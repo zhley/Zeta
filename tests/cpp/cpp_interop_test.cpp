@@ -756,7 +756,7 @@ void test_value_formatting() {
     check(std::format("{:t}", Zeta::Value(vm.intern_string("hi"))) == "String(\"hi\")",
           "{:t} String 显示类型且加引号");
     check(std::format("{:t}", Zeta::Value::make_error(vm.intern_string("TypeError"))) ==
-              "Error(\"TypeError\")",
+              "Error(<error: TypeError>)",
           "{:t} Error 显示类型");
 
     // A trailing width truncates and marks the cut with '...'.
@@ -782,13 +782,13 @@ void test_value_formatting() {
     // Native functions and native classes report what they are.
     int fn_idx = vm.register_native_function("native_add", native_add);
     check(std::format("{}", vm.get_global(fn_idx)) == "<native function>", "{} 原生函数");
-    check(std::format("{:t}", vm.get_global(fn_idx)) == "Function", "{:t} 原生函数");
+    check(std::format("{:t}", vm.get_global(fn_idx)) == "Function(<native function>)", "{:t} 原生函数");
 
     auto type = std::make_unique<HostPointType>(&vm);
     int cls_idx = vm.register_native_class(std::move(type));
     check(std::format("{}", vm.get_global(cls_idx)) == "<native class NativePoint>",
           "{} 原生类");
-    check(std::format("{:t}", vm.get_global(cls_idx)) == "Class(NativePoint)", "{:t} 原生类");
+    check(std::format("{:t}", vm.get_global(cls_idx)) == "Class(<native class NativePoint>)", "{:t} 原生类");
 }
 
 } // namespace

@@ -31,6 +31,9 @@ todolist:
 
 // TODO: 加入内置函数 clone
 
+// TODO: 优化模块系统, 引入命名空间
+// TODO: 提供标准库, 比如 math, io 等
+
 // TODO: 写一个静态分析器, 专门检查 C++ 代码中是否有变量在可能触发 GC 的过程之后使用了未更新的 VM 堆上指针.
 // TODO: 报错打印栈帧
 // TODO: 性能评测与优化
@@ -1674,14 +1677,13 @@ void VM::execute() {
                     case Builtin::Print: {
                         Value val = POP();
                         PUSH(Value::kNull); // print does not return a value, so we push null to maintain stack balance
-                        std::cout << std::format("{}", val);
+                        std::cout << val.to_string();
                         break;
                     }
                     case Builtin::Println: {
                         Value val = POP();
                         PUSH(Value::kNull);
-                        // TODO: 也应改成直接函数调用
-                        std::cout << std::format("{}\n", val);
+                        std::cout << val.to_string() << "\n";
                         break;
                     }
                     case Builtin::Input: {
@@ -1759,8 +1761,7 @@ void VM::execute() {
                     }
                     case Builtin::Str: {
                         Value val = POP();
-                        // TODO: 使用 std::format 性能不好, 应该直接调函数.
-                        std::string str = std::format("{}", val);
+                        std::string str = val.to_string();
                         StrObj* str_obj = gc_->allocate<StrObj>(gc_.get(), str.c_str(), str.size());
                         PUSH(Value(str_obj));
                         break;

@@ -184,6 +184,8 @@ struct Value {
      */
     template<typename T>
     std::optional<T> as() const;
+
+    std::string to_string(bool show_type = false, size_t max_width = 0) const;
 };
 
 /**
@@ -764,13 +766,7 @@ inline std::optional<T> Value::as() const {
     }
 }
 
-namespace detail {
-
-std::string format_value(const Value& val, bool show_type, std::size_t max_width);
-
-} // namespace detail
-
-}
+} // namespace Zeta
 
 namespace std {
 
@@ -804,8 +800,7 @@ struct formatter<Zeta::Value, char> {
 
     // TODO: 性能相当差, 急需优化, 函数内很多 std::format 造成了不必要的内存分配和拷贝.
     auto format(const Zeta::Value& val, std::format_context& ctx) const -> std::format_context::iterator {
-        return std::format_to(ctx.out(), "{}",
-                              Zeta::detail::format_value(val, show_type_, max_width_));
+        return std::format_to(ctx.out(), "{}", val.to_string(show_type_, max_width_));
     }
 
 private:
