@@ -42,6 +42,6 @@ void serialize_module(const Module* module, const std::string& path, std::string
  */
 std::unique_ptr<Module> deserialize_module(const std::string& path, std::string* out_error = nullptr);
 
-void print_module(const Module* module, const std::string& path);
+void print_module(const Module* module);
 
 }

@@ -1,6 +1,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "zeta/config.h"
@@ -10,46 +11,43 @@
 
 namespace {
 
-enum class Action {
-    None,
-    Compile,
+enum class Subcommand {
     Run,
+    Compile,
     Dump,
 };
 
-// VM startup parameters, corresponding to Zeta::VM::Config
-struct RuntimeConfig {
-    int stack_size = ZETA_DEFAULT_STACK_SIZE;         // KiB
-    int init_heap_size = ZETA_DEFAULT_INIT_HEAP_SIZE; // KiB
-    int max_heap_size = ZETA_DEFAULT_MAX_HEAP_SIZE;   // KiB
-    std::vector<std::string> module_search_paths;
+enum class InputFormat {
+    Auto,
+    Src,
+    Bc,
 };
 
 void print_usage(const char* program) {
     std::cout
-        << "Usage: " << program << " <options> <file>\n\n"
-        << "Options:\n"
-        << "  -v, --version       print version number\n"
-        << "  -h, --help          print this help message\n"
-        << "  -c, --compile       compile a .zt source file into a .ztc bytecode file,\n"
-        << "                      use -o/--output to specify the output file name\n"
-        << "  -r, --run           run. If the input is a .ztc bytecode file, parse and\n"
-        << "                      run it directly; otherwise treat it as a source file,\n"
-        << "                      compile and then run it, without producing any\n"
-        << "                      intermediate files\n"
-        << "  -d, --dump          dump a .ztc bytecode file into a readable text file.\n"
-        << "                      The default output file name is the input file name\n"
-        << "                      with a .dump suffix appended, which can be overridden\n"
-        << "                      with -o/--output\n"
-        << "  -o, --output        specify the output file name (used with -c/--compile\n"
-        << "                      and -d/--dump)\n"
-        << "\n"
-        << "VM startup parameters (only affect -r/--run):\n"
-        << "  -s, --stack-size <KiB>            set the VM stack size (default: " << ZETA_DEFAULT_STACK_SIZE << ")\n"
-        << "  -i, --init-heap-size <KiB>        set the initial heap size (default: " << ZETA_DEFAULT_INIT_HEAP_SIZE << ")\n"
-        << "  -m, --max-heap-size <KiB>         set the max heap size (default: " << ZETA_DEFAULT_MAX_HEAP_SIZE << ")\n"
-        << "  -p, --module-search-path <path>   add a module search path, can be given\n"
-        << "                                    multiple times (default: none)\n";
+        << "Usage:\n"
+        << "  " << program << " [run] <options> <file>\n"
+        << "  " << program << " compile <options> <file>\n"
+        << "  " << program << " dump <file>\n\n"
+        << "Commands:\n"
+        << "  run                 (default) run a .ztc bytecode file directly if the input\n"
+        << "                      ends with .ztc, otherwise compile the source file and run\n"
+        << "                      it without producing any intermediate files; the detection\n"
+        << "                      can be overridden with -f/--format\n"
+        << "  compile             compile a source file into a .ztc bytecode file\n"
+        << "  dump                print a readable representation of the module to stdout,\n"
+        << "                      the input is parsed with the same auto-detection as run\n\n"
+        << "Run options:\n"
+        << "  -ss, --stack-size <KiB>            set the VM stack size (default: " << ZETA_DEFAULT_STACK_SIZE << ")\n"
+        << "  -ihs, --init-heap-size <KiB>       set the initial heap size (default: " << ZETA_DEFAULT_INIT_HEAP_SIZE << ")\n"
+        << "  -mhs, --max-heap-size <KiB>        set the max heap size (default: unlimited)\n"
+        << "  -p, --module-search-path <path>    add a module search path, can be given\n"
+        << "                                     multiple times (default: none)\n"
+        << "  -f, --format <src|bc>              force the input to be parsed as source or\n"
+        << "                                     bytecode (default: auto detect by extension)\n\n"
+        << "Compile options:\n"
+        << "  -o, --output <file>                set the output file name (default: the input\n"
+        << "                                     file name with a " << ZETA_BC_EXT << " extension)\n";
 }
 
 // Replace the extension of a source path with new_ext to get the default output
@@ -60,19 +58,29 @@ std::string replace_extension(const std::string& path, const std::string& new_ex
     return path.substr(0, dot) + new_ext;
 }
 
-// Parses a strictly positive integer; every size option rejects 0 and negative values.
-bool parse_positive_int(const std::string& opt, const std::string& value, int& out) {
+// Parses a strictly positive integer; every size option rejects 0, negative and
+// out-of-range values.
+bool parse_positive_size(const std::string& opt, const std::string& value, size_t& out) {
     try {
+        if (!value.empty() && value[0] == '-') {
+            std::cerr << "Option " << opt << " requires a positive value, got: " << value << std::endl;
+            return false;
+        }
         size_t pos = 0;
-        out = std::stoi(value, &pos);
+        unsigned long long parsed = std::stoull(value, &pos);
         if (pos != value.size()) {
             std::cerr << "Option " << opt << " requires an integer value, got: " << value << std::endl;
             return false;
         }
-        if (out <= 0) {
+        if (parsed == 0) {
             std::cerr << "Option " << opt << " requires a positive value, got: " << value << std::endl;
             return false;
         }
+        if (!std::in_range<size_t>(parsed)) {
+            std::cerr << "Option " << opt << " is out of range, got: " << value << std::endl;
+            return false;
+        }
+        out = static_cast<size_t>(parsed);
         return true;
     } catch (...) {
         std::cerr << "Option " << opt << " requires an integer value, got: " << value << std::endl;
@@ -80,26 +88,50 @@ bool parse_positive_int(const std::string& opt, const std::string& value, int& o
     }
 }
 
-int compile_source(const std::string& src_path, const std::string& out_path) {
-    std::string error;
-    std::unique_ptr<Zeta::Module> module = Zeta::compile_module(src_path, &error);
-    if (!error.empty()) {
-        std::cerr << "Failed to compile: " << error << std::endl;
-        return 1;
+bool parse_format(const std::string& opt, const std::string& value, InputFormat& out) {
+    if (value == "src") {
+        out = InputFormat::Src;
+    } else if (value == "bc") {
+        out = InputFormat::Bc;
+    } else {
+        std::cerr << "Option " << opt << " requires one of: src, bc; got: " << value << std::endl;
+        return false;
     }
-    Zeta::serialize_module(module.get(), out_path, &error);
-    if (!error.empty()) {
-        std::cerr << "Failed to serialize: " << error << std::endl;
-        return 1;
-    }
-    return 0;
+    return true;
 }
 
-int run_module(const std::unique_ptr<Zeta::Module>& module, const RuntimeConfig& config) {
-    if (config.max_heap_size > ZETA_DEFAULT_MAX_HEAP_SIZE) {
-        std::cerr << "Option --max-heap-size must not exceed " << ZETA_DEFAULT_MAX_HEAP_SIZE << " KiB" << std::endl;
-        return 1;
+bool take_option_value(int argc, char* argv[], int& i, const std::string& opt, const char* expected, std::string& out) {
+    if (i + 1 >= argc) {
+        std::cerr << "Option " << opt << " requires " << expected << std::endl;
+        return false;
     }
+    out = argv[++i];
+    return true;
+}
+
+bool is_bytecode_path(const std::string& path) {
+    return path.ends_with(ZETA_BC_EXT);
+}
+
+InputFormat resolve_format(InputFormat format, const std::string& path) {
+    if (format != InputFormat::Auto) return format;
+    return is_bytecode_path(path) ? InputFormat::Bc : InputFormat::Src;
+}
+
+// Loads a module from `path` using `format`; on failure `error` holds a
+// ready-to-print message.
+std::unique_ptr<Zeta::Module> load_module(const std::string& path, InputFormat format, std::string& error) {
+    if (resolve_format(format, path) == InputFormat::Bc) {
+        std::unique_ptr<Zeta::Module> module = Zeta::deserialize_module(path, &error);
+        if (!error.empty()) error = "Failed to deserialize: " + error;
+        return module;
+    }
+    std::unique_ptr<Zeta::Module> module = Zeta::compile_module(path, &error);
+    if (!error.empty()) error = "Failed to compile: " + error;
+    return module;
+}
+
+int run_module(const std::unique_ptr<Zeta::Module>& module, const Zeta::VM::Config& config) {
     if (config.init_heap_size > config.max_heap_size) {
         std::cerr << "Option --init-heap-size must not exceed --max-heap-size" << std::endl;
         return 1;
@@ -135,34 +167,40 @@ int run_module(const std::unique_ptr<Zeta::Module>& module, const RuntimeConfig&
     return 0;
 }
 
-int run_source(const std::string& src_path, const RuntimeConfig& config) {
+int run_command(const std::string& input_path, InputFormat format, const Zeta::VM::Config& config) {
     std::string error;
-    std::unique_ptr<Zeta::Module> module = Zeta::compile_module(src_path, &error);
+    std::unique_ptr<Zeta::Module> module = load_module(input_path, format, error);
     if (!error.empty()) {
-        std::cerr << "Failed to compile: " << error << std::endl;
+        std::cerr << error << std::endl;
         return 1;
     }
     return run_module(module, config);
 }
 
-int run_bytecode(const std::string& bc_path, const RuntimeConfig& config) {
+int compile_command(const std::string& input_path, const std::string& output_path) {
     std::string error;
-    std::unique_ptr<Zeta::Module> module = Zeta::deserialize_module(bc_path, &error);
+    std::unique_ptr<Zeta::Module> module = load_module(input_path, InputFormat::Src, error);
     if (!error.empty()) {
-        std::cerr << "Failed to deserialize: " << error << std::endl;
+        std::cerr << error << std::endl;
         return 1;
     }
-    return run_module(module, config);
+    std::string out_path = output_path.empty() ? replace_extension(input_path, ZETA_BC_EXT) : output_path;
+    Zeta::serialize_module(module.get(), out_path, &error);
+    if (!error.empty()) {
+        std::cerr << "Failed to serialize: " << error << std::endl;
+        return 1;
+    }
+    return 0;
 }
 
-int dump_module(const std::string& bc_path, const std::string& out_path) {
+int dump_command(const std::string& input_path) {
     std::string error;
-    std::unique_ptr<Zeta::Module> module = Zeta::deserialize_module(bc_path, &error);
+    std::unique_ptr<Zeta::Module> module = load_module(input_path, InputFormat::Auto, error);
     if (!error.empty()) {
-        std::cerr << "Failed to deserialize: " << error << std::endl;
+        std::cerr << error << std::endl;
         return 1;
     }
-    Zeta::print_module(module.get(), out_path);
+    Zeta::print_module(module.get());
     return 0;
 }
 
@@ -177,95 +215,111 @@ int dump_module(const std::string& bc_path, const std::string& out_path) {
 // 2: zeta vm exception
 // 3: zeta runtime error
 int main(int argc, char* argv[]) {
-    Action action = Action::None;
-    std::string input_path;
-    std::string output_path;
-    RuntimeConfig runtime_config;
-    bool print_version = false;
-    bool print_help = false;
-
-    for (int i = 1; i < argc; ++i) {
-        std::string arg(argv[i]);
-        if (arg == "-v" || arg == "--version") {
-            print_version = true;
-        } else if (arg == "-h" || arg == "--help") {
-            print_help = true;
-        } else if (arg == "-c" || arg == "--compile") {
-            action = Action::Compile;
-        } else if (arg == "-r" || arg == "--run") {
-            action = Action::Run;
-        } else if (arg == "-d" || arg == "--dump") {
-            action = Action::Dump;
-        } else if (arg == "-o" || arg == "--output") {
-            if (i + 1 >= argc) {
-                std::cerr << "Option " << arg << " requires a file name" << std::endl;
-                return 1;
-            }
-            output_path = argv[++i];
-        } else if (arg == "-s" || arg == "--stack-size") {
-            if (i + 1 >= argc) {
-                std::cerr << "Option " << arg << " requires a positive integer value (KiB)" << std::endl;
-                return 1;
-            }
-            if (!parse_positive_int(arg, argv[++i], runtime_config.stack_size)) return 1;
-        } else if (arg == "-i" || arg == "--init-heap-size") {
-            if (i + 1 >= argc) {
-                std::cerr << "Option " << arg << " requires a positive integer value (KiB)" << std::endl;
-                return 1;
-            }
-            if (!parse_positive_int(arg, argv[++i], runtime_config.init_heap_size)) return 1;
-        } else if (arg == "-m" || arg == "--max-heap-size") {
-            if (i + 1 >= argc) {
-                std::cerr << "Option " << arg << " requires a positive integer value (KiB)" << std::endl;
-                return 1;
-            }
-            if (!parse_positive_int(arg, argv[++i], runtime_config.max_heap_size)) return 1;
-        } else if (arg == "-p" || arg == "--module-search-path") {
-            if (i + 1 >= argc) {
-                std::cerr << "Option " << arg << " requires a path" << std::endl;
-                return 1;
-            }
-            runtime_config.module_search_paths.push_back(argv[++i]);
-        } else if (!arg.empty() && arg[0] == '-') {
-            std::cerr << "Unknown option: " << arg << std::endl;
-            return 1;
-        } else {
-            input_path = arg;
-        }
+    std::string arg1 = argc > 1 ? argv[1] : "";
+    if (arg1.empty() || arg1 == "-h" || arg1 == "--help") {
+        print_usage(argv[0]);
+        return arg1.empty() ? 1 : 0;
     }
-
-    if (print_version) {
-        std::cout << ZETA_VERSION_STR << std::endl;
+    if (arg1 == "-v" || arg1 == "--version") {
+        std::cout << "zeta " << ZETA_VERSION_STR << std::endl;
         return 0;
     }
-    if (print_help) {
-        print_usage(argv[0]);
-        return 0;
-    }
-    if (input_path.empty()) {
-        std::cerr << "Error: no input file" << std::endl << std::endl;
-        print_usage(argv[0]);
-        return 1;
+
+    Subcommand subcommand = Subcommand::Run;
+    int start = 1;
+    if (argc > 1) {
+        std::string first(argv[1]);
+        if (first == "run") {
+            subcommand = Subcommand::Run;
+            start = 2;
+        } else if (first == "compile") {
+            subcommand = Subcommand::Compile;
+            start = 2;
+        } else if (first == "dump") {
+            subcommand = Subcommand::Dump;
+            start = 2;
+        }
     }
 
-    switch (action) {
-        case Action::Compile: {
-            std::string out_path = output_path.empty() ? replace_extension(input_path, ZETA_BC_EXT) : output_path;
-            return compile_source(input_path, out_path);
-        }
-        case Action::Run: {
-            if (input_path.ends_with(ZETA_BC_EXT)) {
-                return run_bytecode(input_path, runtime_config);
+    switch (subcommand) {
+        case Subcommand::Run: {
+            Zeta::VM::Config config;
+            InputFormat format = InputFormat::Auto;
+            std::string input_path;
+            for (int i = start; i < argc; ++i) {
+                std::string arg(argv[i]);
+                if (arg == "-ss" || arg == "--stack-size") {
+                    std::string value;
+                    if (!take_option_value(argc, argv, i, arg, "a positive integer value (KiB)", value)) return 1;
+                    if (!parse_positive_size(arg, value, config.stack_size)) return 1;
+                } else if (arg == "-ihs" || arg == "--init-heap-size") {
+                    std::string value;
+                    if (!take_option_value(argc, argv, i, arg, "a positive integer value (KiB)", value)) return 1;
+                    if (!parse_positive_size(arg, value, config.init_heap_size)) return 1;
+                } else if (arg == "-mhs" || arg == "--max-heap-size") {
+                    std::string value;
+                    if (!take_option_value(argc, argv, i, arg, "a positive integer value (KiB)", value)) return 1;
+                    if (!parse_positive_size(arg, value, config.max_heap_size)) return 1;
+                } else if (arg == "-p" || arg == "--module-search-path") {
+                    std::string value;
+                    if (!take_option_value(argc, argv, i, arg, "a path", value)) return 1;
+                    config.module_search_paths.push_back(value);
+                } else if (arg == "-f" || arg == "--format") {
+                    std::string value;
+                    if (!take_option_value(argc, argv, i, arg, "one of: src, bc", value)) return 1;
+                    if (!parse_format(arg, value, format)) return 1;
+                } else if (!arg.empty() && arg[0] == '-') {
+                    std::cerr << "Unknown option for run: " << arg << std::endl;
+                    return 1;
+                } else {
+                    input_path = arg;
+                }
             }
-            return run_source(input_path, runtime_config);
+            if (input_path.empty()) {
+                std::cerr << "Error: no input file" << std::endl << std::endl;
+                print_usage(argv[0]);
+                return 1;
+            }
+            return run_command(input_path, format, config);
         }
-        case Action::Dump: {
-            std::string out_path = output_path.empty() ? input_path + ".dump" : output_path;
-            return dump_module(input_path, out_path);
+        case Subcommand::Compile: {
+            std::string output_path;
+            std::string input_path;
+            for (int i = start; i < argc; ++i) {
+                std::string arg(argv[i]);
+                if (arg == "-o" || arg == "--output") {
+                    if (!take_option_value(argc, argv, i, arg, "a file name", output_path)) return 1;
+                } else if (!arg.empty() && arg[0] == '-') {
+                    std::cerr << "Unknown option for compile: " << arg << std::endl;
+                    return 1;
+                } else {
+                    input_path = arg;
+                }
+            }
+            if (input_path.empty()) {
+                std::cerr << "Error: no input file" << std::endl << std::endl;
+                print_usage(argv[0]);
+                return 1;
+            }
+            return compile_command(input_path, output_path);
         }
-        default: {
-            // No action specified, run by default
-            return run_source(input_path, runtime_config);
+        case Subcommand::Dump: {
+            std::string input_path;
+            for (int i = start; i < argc; ++i) {
+                std::string arg(argv[i]);
+                if (!arg.empty() && arg[0] == '-') {
+                    std::cerr << "Unknown option for dump: " << arg << std::endl;
+                    return 1;
+                }
+                input_path = arg;
+            }
+            if (input_path.empty()) {
+                std::cerr << "Error: no input file" << std::endl << std::endl;
+                print_usage(argv[0]);
+                return 1;
+            }
+            return dump_command(input_path);
         }
     }
+    return 1;
 }

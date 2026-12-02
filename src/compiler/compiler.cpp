@@ -4,7 +4,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
-#include <fstream>
 #include <iostream>
 #include <filesystem>
 
@@ -544,7 +543,9 @@ std::unique_ptr<Module> deserialize_module(const std::string& path, std::string*
     return module;
 }
 
-static void print_compile_value(std::ostream& os, const CompileValue& val, int indent = 2) {
+namespace {
+
+void print_compile_value(std::ostream& os, const CompileValue& val, int indent = 2) {
     std::string pad(indent, ' ');
     switch (val.type) {
         case CompileValue::Type::Null:
@@ -601,7 +602,7 @@ static void print_compile_value(std::ostream& os, const CompileValue& val, int i
     }
 }
 
-static const char* opcode_name(uint8_t op) {
+const char* opcode_name(uint8_t op) {
     switch (static_cast<Opcode>(op)) {
         case Opcode::Nop:         return "Nop";
         case Opcode::LoadConst:   return "LoadConst";
@@ -637,6 +638,7 @@ static const char* opcode_name(uint8_t op) {
         case Opcode::GetField:    return "GetField";
         case Opcode::SetField:    return "SetField";
         case Opcode::CallMethod:  return "CallMethod";
+        case Opcode::SuperCall:   return "SuperCall";
         case Opcode::IndexGet:    return "IndexGet";
         case Opcode::IndexSet:    return "IndexSet";
         case Opcode::Pop:         return "Pop";
@@ -647,88 +649,71 @@ static const char* opcode_name(uint8_t op) {
     }
 }
 
-static const char* builtin_name(uint8_t id) {
-    switch (static_cast<Builtin>(id)) {
-        case Builtin::GetIter:  return "GetIter";
-        case Builtin::IterNext: return "IterNext";
-        case Builtin::NewArray: return "NewArray";
-        case Builtin::NewMap:   return "NewMap";
-        case Builtin::Print:    return "Print";
-        case Builtin::Input:    return "Input";
-        case Builtin::Error:    return "Error";
-        case Builtin::Check:    return "Check";
-        default:                return "???";
-    }
-}
+} // namespace
 
-// TODO: 要更新
-void print_module(const Module *module, const std::string &path){
-    std::ofstream ofs(path);
-    if (!ofs) {
-        std::cerr << std::format("Failed to open file for writing: {}\n", path);
-        return;
-    }
+void print_module(const Module *module){
+    std::ostream& out = std::cout;
 
-    ofs << std::format("=== Module: {} ===\n\n", path);
+    out << std::format("=== Module: {} ===\n\n", module->name);
 
     // ── Imports ──
-    ofs << std::format("Imports ({}):\n", module->imports.size());
+    out << std::format("Imports ({}):\n", module->imports.size());
     for (size_t i = 0; i < module->imports.size(); ++i) {
-        ofs << std::format("  [{}] \"{}\"\n", i, module->imports[i]);
+        out << std::format("  [{}] \"{}\"\n", i, module->imports[i]);
     }
-    ofs << "\n";
+    out << "\n";
 
     // ── Global Symbols ──
-    ofs << std::format("Global Symbols ({}):\n", module->global_syms.size());
+    out << std::format("Global Symbols ({}):\n", module->global_syms.size());
     for (const auto& [name, sym] : module->global_syms) {
-        ofs << std::format("  {}: {{\n", name);
-        ofs << std::format("    mutable: {}\n", sym.is_mutable);
-        ofs << "    initValue: ";
-        print_compile_value(ofs, sym.init_value, 4);
-        ofs << "\n";
+        out << std::format("  {}: {{\n", name);
+        out << std::format("    mutable: {}\n", sym.is_mutable);
+        out << "    init_value: ";
+        print_compile_value(out, sym.init_value, 4);
+        out << "\n";
         if (!sym.relocations.empty()) {
-            ofs << std::format("    relocations ({}):\n", sym.relocations.size());
+            out << std::format("    relocations ({}):\n", sym.relocations.size());
             for (const auto& pos : sym.relocations) {
-                ofs << std::format("      proto={}, offset={}\n", pos.proto_index, pos.bytecode_offset);
+                out << std::format("      proto={}, offset={}\n", pos.proto_index, pos.bytecode_offset);
             }
         }
-        ofs << "  }\n";
+        out << "  }\n";
     }
-    ofs << "\n";
+    out << "\n";
 
     // ── External Symbols ──
-    ofs << std::format("External Symbols ({}):\n", module->external_syms.size());
+    out << std::format("External Symbols ({}):\n", module->external_syms.size());
     for (const auto& esym : module->external_syms) {
-        ofs << std::format("  {}.{}:\n", esym.module_name.empty() ? "(any)" : esym.module_name, esym.name);
+        out << std::format("  {}.{}:\n", esym.module_name.empty() ? "(any)" : esym.module_name, esym.name);
         for (const auto& pos : esym.relocations) {
-            ofs << std::format("    proto={}, offset={}\n", pos.proto_index, pos.bytecode_offset);
+            out << std::format("    proto={}, offset={}\n", pos.proto_index, pos.bytecode_offset);
         }
     }
-    ofs << "\n";
+    out << "\n";
 
     // ── Protos ──
-    ofs << std::format("Protos ({}):\n", module->protos.size());
+    out << std::format("Protos ({}):\n", module->protos.size());
     for (const auto& proto : module->protos) {
-        ofs << std::format("  Proto[{}]:\n", proto->index);
-        ofs << std::format("    arity: {}\n", proto->arity);
-        ofs << std::format("    localCount: {}\n", proto->local_count);
-        ofs << std::format("    maxStackSize: {}\n", proto->max_stack_size);
+        out << std::format("  Proto[{}]:\n", proto->index);
+        out << std::format("    arity: {}\n", proto->arity);
+        out << std::format("    local_count: {}\n", proto->local_count);
+        out << std::format("    max_stack_size: {}\n", proto->max_stack_size);
 
         // Constants
-        ofs << std::format("    constants ({}):\n", proto->constants.size());
+        out << std::format("    constants ({}):\n", proto->constants.size());
         for (size_t i = 0; i < proto->constants.size(); ++i) {
-            ofs << std::format("      [{}] ", i);
-            print_compile_value(ofs, proto->constants[i], 8);
-            ofs << "\n";
+            out << std::format("      [{}] ", i);
+            print_compile_value(out, proto->constants[i], 8);
+            out << "\n";
         }
 
         // Bytecode
-        ofs << std::format("    bytecode ({} bytes):\n", proto->bytecode.size());
+        out << std::format("    bytecode ({} bytes):\n", proto->bytecode.size());
         uint32_t ip = 0;
         const auto& bc = proto->bytecode;
         while (ip < bc.size()) {
             uint8_t op = bc[ip];
-            ofs << std::format("      {:04x}  {}", ip, opcode_name(op));
+            out << std::format("      {:04x}  {}", ip, opcode_name(op));
 
             switch (static_cast<Opcode>(op)) {
                 case Opcode::LoadConst:
@@ -740,7 +725,7 @@ void print_module(const Module *module, const std::string &path){
                 case Opcode::SetField: {
                     uint32_t val;
                     std::memcpy(&val, &bc[ip + 1], 4);
-                    ofs << std::format(" {}", val);
+                    out << std::format(" {}", val);
                     ip += 4;
                     break;
                 }
@@ -749,13 +734,13 @@ void print_module(const Module *module, const std::string &path){
                 case Opcode::JumpIfTrue: {
                     uint32_t target;
                     std::memcpy(&target, &bc[ip + 1], 4);
-                    ofs << std::format(" -> {:04x}", target);
+                    out << std::format(" -> {:04x}", target);
                     ip += 4;
                     break;
                 }
                 case Opcode::Call: {
                     uint8_t cnt = bc[ip + 1];
-                    ofs << std::format(" argc={}", cnt);
+                    out << std::format(" argc={}", cnt);
                     ip += 1;
                     break;
                 }
@@ -763,13 +748,13 @@ void print_module(const Module *module, const std::string &path){
                     uint8_t cnt = bc[ip + 1];
                     uint32_t name_idx;
                     std::memcpy(&name_idx, &bc[ip + 2], 4);
-                    ofs << std::format(" argc={} nameIdx={}", cnt, name_idx);
+                    out << std::format(" argc={} nameIdx={}", cnt, name_idx);
                     ip += 5;
                     break;
                 }
                 case Opcode::CallBuiltin: {
                     uint8_t id = bc[ip + 1];
-                    ofs << std::format(" {}", builtin_name(id));
+                    out << std::format(" {}", kBuiltinTable[id].func_name);
                     ip += 1;
                     break;
                 }
@@ -777,10 +762,10 @@ void print_module(const Module *module, const std::string &path){
                     break;
             }
 
-            ofs << "\n";
+            out << "\n";
             ip += 1;
         }
-        ofs << "\n";
+        out << "\n";
     }
 }
 

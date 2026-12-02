@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -27,6 +28,7 @@ todolist:
 - 支持序列化, export 注解
 - 支持 JIT
 - 支持动态加载类和函数等元数据, 比如 function(str), str 是动态源码字符串, Routine 改为由 GC 管理
+- 支持命令行参数
 */
 
 // TODO: 加入内置函数 clone
@@ -53,8 +55,12 @@ VM::StringTable VM::string_table_;
 VM::VM(const Config& config, ErrorHandler handler) : config_(config), error_handler_(handler) {
     assert(config.stack_size > 0);
     assert(config.init_heap_size > 0);
-    assert(config.max_heap_size > 0 && config.max_heap_size <= ZETA_DEFAULT_MAX_HEAP_SIZE);
+    assert(config.max_heap_size > 0);
     assert(config.init_heap_size <= config.max_heap_size);
+
+    if (config.stack_size > std::numeric_limits<size_t>::max() / 1024) {
+        throw FatalException(FatalException::Type::OutOfMemory);
+    }
     stack_.base = static_cast<Value*>(std::malloc(config.stack_size * 1024));
     stack_.capacity = config.stack_size * 1024 / sizeof(Value);
     stack_.top = stack_.base;

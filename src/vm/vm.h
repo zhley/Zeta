@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -17,8 +18,8 @@
 #define ZETA_DEFAULT_STACK_SIZE 1024
 /// Default initial heap size, in KiB.
 #define ZETA_DEFAULT_INIT_HEAP_SIZE 1024
-/// Default maximum heap size, in KiB.
-#define ZETA_DEFAULT_MAX_HEAP_SIZE (32 * 1024 * 1024)
+/// Default maximum heap size, in KiB. 
+#define ZETA_DEFAULT_MAX_HEAP_SIZE (std::numeric_limits<size_t>::max() / 1024)
 
 namespace Zeta {
 
@@ -48,17 +49,17 @@ public:
      * Every size must be positive, and init_heap_size must not exceed max_heap_size.
      */
     struct Config {
-        int stack_size = ZETA_DEFAULT_STACK_SIZE;           ///< Operand stack size, in KiB.
-        int init_heap_size = ZETA_DEFAULT_INIT_HEAP_SIZE;   ///< Initial heap size, in KiB.
-        int max_heap_size = ZETA_DEFAULT_MAX_HEAP_SIZE;     ///< Maximum heap size, in KiB; at most ZETA_DEFAULT_MAX_HEAP_SIZE.
+        size_t stack_size = ZETA_DEFAULT_STACK_SIZE;           ///< Operand stack size, in KiB.
+        size_t init_heap_size = ZETA_DEFAULT_INIT_HEAP_SIZE;   ///< Initial heap size, in KiB.
+        size_t max_heap_size = ZETA_DEFAULT_MAX_HEAP_SIZE;     ///< Maximum heap size, in KiB; at most ZETA_DEFAULT_MAX_HEAP_SIZE.
         std::vector<std::string> module_search_paths;       ///< Directories searched when resolving module files.
     };
 
     // Raw representation of the operand stack area.
     struct Stack{
-        Value* base;    // Bottom of the stack.
-        Value* top;     // Stack top; points to the next free slot.
-        int capacity;   // Capacity, counted in Values.
+        Value* base;      // Bottom of the stack.
+        Value* top;       // Stack top; points to the next free slot.
+        size_t capacity;  // Capacity, counted in Values.
     };
 
     // A call frame.

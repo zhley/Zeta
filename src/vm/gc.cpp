@@ -14,8 +14,8 @@ namespace Zeta {
 #define ALIGN8(size) (((size) + 7) & ~7)
 
 GC::GC(VM* vm) : vm_(vm), remembered_set_(512) {
-    max_heap_size_ = static_cast<size_t>(vm->config_.max_heap_size) * 1024;
-    heap_size_ = static_cast<size_t>(vm->config_.init_heap_size) * 1024;
+    max_heap_size_ = vm->config_.max_heap_size * 1024;
+    heap_size_ = vm->config_.init_heap_size * 1024;
     heap_ = std::malloc(heap_size_);
     if (!heap_) {
         throw FatalException(FatalException::Type::OutOfMemory);
