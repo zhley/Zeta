@@ -29,6 +29,8 @@ todolist:
 - 支持 JIT
 - 支持动态加载类和函数等元数据, 比如 function(str), str 是动态源码字符串, Routine 改为由 GC 管理
 - 支持命令行参数
+- 支持函数重载
+- 支持全局变量运行表达式初始化
 */
 
 // TODO: 加入内置函数 clone
@@ -1117,7 +1119,7 @@ void VM::execute() {
                         break;
                     }
                     case Value::Type::Error: {
-                        PUSH(Value(b.type == Value::Type::Error));
+                        PUSH(Value(b.type == Value::Type::Error)); // TODO: 要改成错误码也要相等
                         break;
                     }
                     default: {

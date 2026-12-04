@@ -196,6 +196,7 @@ int64_t text_to_int(const char* text) {
             if (*p != '_') value = value * 10 + (*p - '0');
         }
     }
+    // TODO: 缺少溢出检查, 符号应该纳入字面量
     return value;
 }
 

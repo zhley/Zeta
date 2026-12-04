@@ -8,6 +8,6 @@ tests/**/*.dump
 tests/**/*.ztc
 tests/tmp.zt
 
-doc/html/
+docs/html/
 
 tools/

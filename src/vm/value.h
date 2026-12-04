@@ -798,7 +798,6 @@ struct formatter<Zeta::Value, char> {
         return it;
     }
 
-    // TODO: 性能相当差, 急需优化, 函数内很多 std::format 造成了不必要的内存分配和拷贝.
     auto format(const Zeta::Value& val, std::format_context& ctx) const -> std::format_context::iterator {
         return std::format_to(ctx.out(), "{}", val.to_string(show_type_, max_width_));
     }
