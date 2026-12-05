@@ -1,4 +1,4 @@
-// GC: GC-managed string objects (StrObj), StrObj map keys, and big
+// GC-managed string objects (StrObj), StrObj map keys, and big
 // strings whose backing block (> 512 B) is allocated in the old
 // generation directly.
 
@@ -67,7 +67,4 @@ fn main() {
         assert(m["key-" + str(i)] == i);
         i = i + 1;
     }
-
-    print("gc_strings: all passed\n");
-    return 0;
 }

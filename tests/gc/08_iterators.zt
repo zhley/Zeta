@@ -1,4 +1,4 @@
-// GC: iterators holding containers across collection cycles, including
+// iterators holding containers across collection cycles, including
 // churn inside iteration bodies and a manually driven iterator that
 // survives an entire churn phase.
 
@@ -57,7 +57,4 @@ fn main() {
     }
     assert(seen == 200);
     assert(sum3 == 19900);
-
-    print("gc_iterators: all passed\n");
-    return 0;
 }

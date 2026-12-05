@@ -37,7 +37,4 @@ fn main() {
     // both methods agree
     var n = 15;
     assert(fib_iterative(n) == fib_recursive(n));
-
-    print("fibonacci: all passed\n");
-    return 0;
 }

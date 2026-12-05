@@ -1,0 +1,24 @@
+fn main() {
+    var a = [[1, 2], [3, 4]];
+    assert(a[0][1] == 2);
+    a[0][1] = 9;
+    a[1][0] = 8;
+    a[0][1] += 1;
+    assert(a[0][1] == 10 && a[1][0] == 8);
+
+    var m = {a: {b: 1}};
+    assert(m["a"]["b"] == 1);
+    m["a"]["b"] = 2;
+    m["a"]["b"] += 1;
+    assert(m["a"]["b"] == 3);
+
+    var key = "x";
+    var mm = {:};
+    mm[key] = 1;
+    assert(mm["x"] == 1);
+
+    var k = [1];
+    var by_identity = {:};
+    by_identity[k] = "value";
+    assert(by_identity[k] == "value");
+}

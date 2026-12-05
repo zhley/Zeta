@@ -1,0 +1,19 @@
+class Test {
+    var func = fn() { return 233; };
+
+    fn func() {
+        return 666;
+    }
+
+    fn call() {
+        return this.func();
+    }
+}
+
+fn main() {
+    var t = Test();
+    assert(t.func() == 666);
+    assert((t.func)() == 233);
+    assert(Test.func(t) == 666);
+    assert(t.call() == 666);
+}

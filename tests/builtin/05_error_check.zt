@@ -1,26 +1,22 @@
 fn main() {
-    // error with different codes
     var e1 = error("TypeError");
     var e2 = error("RangeError");
     var e0 = error("End");
 
-    // check on Error returns false
     assert(check(e1) == false);
     assert(check(e2) == false);
     assert(check(e0) == false);
 
-    // check on non-Error returns true
     assert(check(0) == true);
     assert(check(null) == true);
     assert(check("str") == true);
     assert(check(true) == true);
     assert(check([1, 2]) == true);
 
-    // error codes are interned strings, so equal codes are identical
+    assert(error("TypeError") == error("TypeError"));
+    assert(error("TypeError") != error("RangeError"));
     assert(error("TypeError") is error("TypeError"));
-    assert((error("TypeError") is error("RangeError")) == false);
 
-    // use check() with iter pattern to terminate a loop
     var arr = [1, 2, 3];
     var it = iter(arr);
     var sum = 0;
@@ -30,7 +26,4 @@ fn main() {
         val = next(it);
     }
     assert(sum == 6);
-
-    print("error_check: all passed\n");
-    return 0;
 }

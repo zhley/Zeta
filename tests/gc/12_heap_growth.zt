@@ -1,5 +1,5 @@
 // ARGS: -ihs 4 -mhs 1024
-// GC: heap growth. The retained array grows to ~160 KB, far beyond the
+// heap growth. The retained array grows to ~160 KB, far beyond the
 // 4 KiB initial heap, forcing repeated full collections and growHeap();
 // every element must survive with correct content. With a 4 KiB heap the
 // survivor spaces are tiny, so nearly every minor collection overflows
@@ -36,7 +36,4 @@ fn main() {
         i = i + 1;
     }
     assert(check == 199990000);
-
-    print("gc_heap_growth: all passed\n");
-    return 0;
 }

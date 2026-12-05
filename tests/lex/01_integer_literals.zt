@@ -21,7 +21,4 @@ fn main() {
     assert(0o777 == 511);
     assert(0o10 == 8);
     assert(0O1_2_3 == 83);
-
-    print("integer_literals: all passed\n");
-    return 0;
 }

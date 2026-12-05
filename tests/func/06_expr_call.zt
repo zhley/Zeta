@@ -32,9 +32,6 @@ fn main() {
     var t = Test();
     assert(t.func() == 666);
     assert((t.func)() == 233);
-
-    println("expr_call: all passed");
-    return 0;
 }
 
 var count = 0;

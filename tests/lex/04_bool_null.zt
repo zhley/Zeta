@@ -14,7 +14,4 @@ fn main() {
 
     // truthiness: null is falsey
     assert(!null == true);
-
-    print("bool_null: all passed\n");
-    return 0;
 }

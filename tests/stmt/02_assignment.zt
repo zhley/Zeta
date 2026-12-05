@@ -49,7 +49,4 @@ fn main() {
     var sr = 16;
     sr >>= 2;
     assert(sr == 4);
-
-    print("assignment: all passed\n");
-    return 0;
 }

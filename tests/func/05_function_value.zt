@@ -1,5 +1,3 @@
-// Named functions are first-class values (Function is a primitive type)
-
 fn add(a, b) {
     return a + b;
 }
@@ -47,7 +45,8 @@ fn main() {
 
     // type of a function value
     assert(type(f) == "Function");
-
-    print("function_value: all passed\n");
-    return 0;
+    assert(add is add);
+    var f1 = add;
+    assert(f1 is add);
+    assert(!(add is sub));
 }

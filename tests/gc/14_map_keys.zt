@@ -1,5 +1,5 @@
 // ARGS: -ihs 8 -mhs 512
-// GC: Map keys of every kind must survive collections. Primitives are keyed by
+// Map keys of every kind must survive collections. Primitives are keyed by
 // value, strings by content, and objects by identity; the identity is an
 // allocation-time id, so it must stay the same when a collection moves the
 // object, and the entry must stay reachable afterwards.
@@ -62,7 +62,4 @@ fn main() {
         assert(m[k] != null);
     }
     assert(walked == 250);
-
-    print("gc_map_keys: all passed\n");
-    return 0;
 }

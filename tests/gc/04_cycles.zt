@@ -1,4 +1,4 @@
-// GC: cyclic object graphs must survive collection cycles; walkability
+// cyclic object graphs must survive collection cycles; walkability
 // and content are verified after heavy garbage churn.
 //
 // Note: reclamation of unreachable cycles is only observable from the
@@ -78,7 +78,4 @@ fn main() {
     }
     assert(p is head);
     assert(total == 870);
-
-    print("gc_cycles: all passed\n");
-    return 0;
 }

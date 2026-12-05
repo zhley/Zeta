@@ -1,9 +1,3 @@
-// super.method() calls: base constructor and base method invocation
-//
-// super 语义: 跳过当前方法所属的类, 从它的父类开始向上查找.
-// 通过继承链调用时 (如 C 的实例调用 B 的方法), super 仍然从 B 的父类开始找.
-// 要调用祖父类的方法也可以直接用类名调用: B.who(instance), 第一个参数是 this.
-
 class Animal {
     var name = "";
 
@@ -97,7 +91,4 @@ fn main() {
     // calling a method via class name: the first argument is 'this'
     assert(B.who(c) == "B+A");
     assert(A.who(c) == "A");
-
-    print("super: all passed\n");
-    return 0;
 }

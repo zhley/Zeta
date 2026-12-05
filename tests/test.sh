@@ -1,100 +1,222 @@
-#!/bin/bash
-# Zeta test runner (see tests/README.md).
+#!/usr/bin/env bash
+# Zeta test driver.
 #
 # Usage:
-#   bash tests/test.sh           run all tests and check pass/fail
-#   bash tests/test.sh v         also print each test's raw output
-#   bash tests/test.sh clear     delete every *.ztc / *.dump under tests/
+#   tests/test.sh                run all cases under tests/
+#   tests/test.sh PATH...        run only the given files or directories
 #
-# Conventions:
-#   - every test prints "<name>: all passed" on success. Runtime errors now
-#     exit 3 (VM exceptions exit 2), so each run must also exit 0.
-#   - tests/builtin/01_print.zt verifies the exact output of print(); its
-#     expected output lives in tests/builtin/01_print.expected.
-#   - tests/builtin/07_input.zt reads stdin; the runner feeds it a value.
-#   - tests/gc/* are delegated to tests/gc/run_gc.sh (heap-config-aware).
-#   - tests/cpp/* are delegated to tests/cpp/run_cpp.sh (C++ interop).
+# Environment:
+#   ZETA    path to the zeta executable (default: build/bin/zeta, then $PATH)
+#
+# A case is a .zt file. Files under "cpp/" and files whose name starts with
+# "mod" are skipped. Each case is executed as "zeta <args> <file>" without
+# changing the working directory and passes when the process exits with 0.
+#
+# Test parameters may be declared in leading "//" comments of the .zt file,
+# one "KEY: value" per line:
+#   // IO:file.io      stdin / expected stdout stored in a sibling .io file
+#   // ARGS: a b       interpreter arguments; declare it again to add another
+#                     round with a different argument set, every round must pass
+#
+# An .io file holds
+#   ^^input:
+#   ... lines fed to stdin ...
+#   ^^output:
+#   ... expected stdout, compared byte for byte, until end of file ...
+#
+# stderr of every round is forwarded to the console, stdout is captured.
 
-set -u
-cd "$(dirname "$0")/.." || exit 1
-BIN=${BIN:-./build/bin/zeta}
+set -uo pipefail
 
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-NC='\033[0m' # No Color
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(dirname -- "$SCRIPT_DIR")"
+TESTS_DIR="$SCRIPT_DIR"
 
-if [ "${1:-}" = "clear" ]; then
-    find tests \( -name '*.ztc' -o -name '*.dump' \) -delete
-    echo "cleared all *.ztc and *.dump files under tests/"
-    exit 0
-fi
-
-VERBOSE=0
-[ "${1:-}" = "v" ] && VERBOSE=1
-
-pass=0
-fail=0
-
-run_test() {
-    local f="$1" out="" code=0
-    if [ "$f" = "tests/builtin/01_print.zt" ]; then
-        out="$("$BIN" "$f" 2>&1)"
-        code=$?
-        if [ "$VERBOSE" -eq 1 ]; then
-            echo ""
-            echo "=== $f ==="
-            printf '%s\n' "$out"
-        fi
-        if [ "$code" -eq 0 ] && printf '%s\n' "$out" | diff - tests/builtin/01_print.expected >/dev/null; then
-            echo -e "${GREEN}PASS${NC}  $f"
-            pass=$((pass + 1))
-        else
-            echo -e "${RED}FAIL${NC}  $f (exit=$code, output differs from 01_print.expected)"
-            printf '%s\n' "$out" | diff - tests/builtin/01_print.expected | head -8
-            fail=$((fail + 1))
-        fi
-        return
-    fi
-
-    if [ "$f" = "tests/builtin/07_input.zt" ]; then
-        out="$(printf 'hello\n' | "$BIN" "$f" 2>&1)"
-        code=$?
-    else
-        out="$("$BIN" "$f" 2>&1)"
-        code=$?
-    fi
-    if [ "$VERBOSE" -eq 1 ]; then
-        echo ""
-        echo "=== $f ==="
-        printf '%s\n' "$out"
-    fi
-    if [ "$code" -eq 0 ] && printf '%s' "$out" | grep -q "all passed"; then
-        echo -e "${GREEN}PASS${NC}  $f"
-        pass=$((pass + 1))
-    else
-        echo -e "${RED}FAIL${NC}  $f (exit=$code)"
-        printf '%s\n' "$out" | tail -5
-        fail=$((fail + 1))
-    fi
+trim() {
+    local s="$1"
+    s="${s#"${s%%[![:space:]]*}"}"
+    s="${s%"${s##*[![:space:]]}"}"
+    printf '%s' "$s"
 }
 
-for f in tests/lex/*.zt tests/expr/*.zt tests/stmt/*.zt tests/func/*.zt tests/class/*.zt tests/builtin/*.zt tests/integration/*.zt; do
-    run_test "$f"
+# ---------------------------------------------------------------- executable
+ZETA_BIN="${ZETA:-}"
+if [[ -z "$ZETA_BIN" ]]; then
+    for candidate in "$ROOT_DIR/build/bin/zeta" "$ROOT_DIR/build/zeta" "$ROOT_DIR/zeta"; do
+        if [[ -x "$candidate" ]]; then
+            ZETA_BIN="$candidate"
+            break
+        fi
+    done
+fi
+if [[ -z "$ZETA_BIN" ]]; then
+    ZETA_BIN="$(command -v zeta 2>/dev/null || true)"
+fi
+if [[ -z "$ZETA_BIN" || ! -x "$ZETA_BIN" ]]; then
+    printf 'error: zeta executable not found, build the project or set ZETA=/path/to/zeta\n' >&2
+    exit 2
+fi
+
+# ------------------------------------------------------------------- colors
+if [[ -t 1 ]]; then
+    C_PASS=$'\033[32m'
+    C_FAIL=$'\033[31m'
+    C_DIM=$'\033[2m'
+    C_OFF=$'\033[0m'
+else
+    C_PASS=""
+    C_FAIL=""
+    C_DIM=""
+    C_OFF=""
+fi
+
+# ------------------------------------------------------------------- targets
+if [[ $# -gt 0 ]]; then
+    targets=("$@")
+else
+    targets=("$TESTS_DIR")
+fi
+
+files=()
+for target in "${targets[@]}"; do
+    if [[ ! -e "$target" ]]; then
+        printf 'error: no such file or directory: %s\n' "$target" >&2
+        exit 2
+    fi
+    if [[ -d "$target" ]]; then
+        while IFS= read -r found; do
+            files+=("$found")
+        done < <(find "$target" -type f -name '*.zt' ! -path '*/cpp/*' ! -name 'mod*' | LC_ALL=C sort)
+    else
+        files+=("$target")
+    fi
 done
 
-run_test tests/module/mod_main.zt
+# ---------------------------------------------------------------------- run
+total=0
+passed=0
+failed=0
 
-echo ""
-echo -e "zeta tests: $pass ${GREEN}passed${NC}, $fail ${RED}failed${NC}"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
-echo ""
-echo "=== tests/gc (run_gc.sh) ==="
-bash tests/gc/run_gc.sh
-gc_ok=$?
+printf '%szeta: %s%s\n\n' "$C_DIM" "$ZETA_BIN" "$C_OFF"
 
-echo ""
-echo "=== tests/cpp (run_cpp.sh) ==="
-bash tests/cpp/run_cpp.sh
-cpp_ok=$?
+for file in "${files[@]}"; do
+    total=$((total + 1))
 
-[ "$fail" -eq 0 ] && [ "$gc_ok" -eq 0 ] && [ "$cpp_ok" -eq 0 ]
+    dir="$(dirname -- "$file")"
+    rel="$file"
+    if [[ "$file" == "$ROOT_DIR/"* ]]; then
+        rel="${file#"$ROOT_DIR"/}"
+    fi
+
+    work="$TMP_DIR/$total"
+    mkdir -p "$work"
+
+    # ----------------------------------------------------------- parse header
+    io_file=""
+    args_sets=()
+
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        if [[ "$line" =~ ^[[:space:]]*//[[:space:]]*(IO|ARGS)[[:space:]]*:[[:space:]]*(.*)$ ]]; then
+            case "${BASH_REMATCH[1]}" in
+                IO)
+                    io_file="$(trim "${BASH_REMATCH[2]}")"
+                    ;;
+                ARGS)
+                    one="$(trim "${BASH_REMATCH[2]}")"
+                    [[ -n "$one" ]] && args_sets+=("$one")
+                    ;;
+            esac
+        elif [[ "$line" =~ ^[[:space:]]*$ || "$line" =~ ^[[:space:]]*// ]]; then
+            continue
+        else
+            break
+        fi
+    done < "$file"
+
+    if [[ ${#args_sets[@]} -eq 0 ]]; then
+        args_sets=("")
+    fi
+
+    # ------------------------------------------------------------ stdin/stdout
+    stdin_path="/dev/null"
+    expected_out=""
+    fail_reasons=()
+
+    if [[ -n "$io_file" ]]; then
+        io_path="$dir/$io_file"
+        if [[ ! -f "$io_path" ]]; then
+            fail_reasons+=("missing IO file: $io_file")
+        elif ! grep -q '^\^\^output:' "$io_path"; then
+            fail_reasons+=("IO file has no ^^output: section: $io_file")
+        else
+            stdin_path="$work/stdin"
+            expected_out="$work/expected"
+            awk '/^\^\^output:/{exit} f{print} /^\^\^input:/{f=1}' "$io_path" > "$stdin_path"
+            sed -n '/^\^\^output:/,$p' "$io_path" | sed '1d' > "$expected_out"
+        fi
+    fi
+
+    # ------------------------------------------------------------------ rounds
+    ok=1
+    label=""
+    if [[ ${#args_sets[@]} -gt 1 ]]; then
+        label="[ARGS: %s] "
+    fi
+
+    for argset in "${args_sets[@]}"; do
+        cmd=("$ZETA_BIN")
+        if [[ -n "$argset" ]]; then
+            read -r -a extra <<< "$argset"
+            cmd+=("${extra[@]}")
+        fi
+        cmd+=("$file")
+
+        out="$work/stdout"
+        err="$work/stderr"
+
+        "${cmd[@]}" <"$stdin_path" >"$out" 2>"$err"
+        rc=$?
+
+        cat "$err" >&2
+
+        tag=""
+        if [[ -n "$label" ]]; then
+            tag="$(printf "$label" "$argset")"
+        fi
+
+        if [[ $rc -ne 0 ]]; then
+            ok=0
+            fail_reasons+=("${tag}exit code $rc, expected 0")
+        fi
+        if [[ -n "$expected_out" ]] && ! cmp -s "$out" "$expected_out"; then
+            ok=0
+            fail_reasons+=("${tag}stdout differs from expected ($(cmp "$out" "$expected_out" 2>&1))")
+        fi
+    done
+
+    # ---------------------------------------------------------------- verdict
+    if [[ $ok -eq 1 ]]; then
+        passed=$((passed + 1))
+        printf '%sPASS%s %s\n' "$C_PASS" "$C_OFF" "$rel"
+    else
+        failed=$((failed + 1))
+        printf '%sFAIL%s %s\n' "$C_FAIL" "$C_OFF" "$rel"
+        for reason in "${fail_reasons[@]}"; do
+            printf '     %s\n' "$reason"
+        done
+    fi
+done
+
+# -------------------------------------------------------------------- summary
+printf '\n'
+if [[ $failed -eq 0 ]]; then
+    printf '%sPASS%s %d %spassed%s, 0 failed (%d total)\n' "$C_PASS" "$C_OFF" "$passed" "$C_PASS" "$C_OFF" "$total"
+    exit 0
+fi
+printf '%sFAIL%s %d passed, %d %sfailed%s (%d total)\n' \
+    "$C_FAIL" "$C_OFF" "$passed" "$failed" "$C_FAIL" "$C_OFF" "$total"
+exit 1

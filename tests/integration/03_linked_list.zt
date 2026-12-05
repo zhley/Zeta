@@ -78,7 +78,4 @@ fn main() {
     var empty = LinkedList();
     assert(empty.size() == 0);
     assert(empty.get(0) == null);
-
-    print("linked_list: all passed\n");
-    return 0;
 }

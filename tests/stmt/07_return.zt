@@ -24,7 +24,4 @@ fn main() {
 
     // multiple return paths
     assert(early_return(10) == 10 && early_return(0) == 0);
-
-    print("return: all passed\n");
-    return 0;
 }

@@ -1,7 +1,21 @@
 // Main module that imports others
-import "tests/module/mod_a" as a;
-import "tests/module/mod_b" as b;
-import "tests/module/mod_c";
+import "mod_a" as a;
+import "mod_b" as b;
+import "mod_c";
+
+class Circle extends Shape {
+    var radius = 0;
+
+    fn _init(n, r) {
+        super._init(n);
+        this.radius = r;
+        return this;
+    }
+
+    fn area() {
+        return 3 * this.radius * this.radius;
+    }
+}
 
 fn main() {
     // Using imported function via alias
@@ -25,6 +39,7 @@ fn main() {
     var s = Shape("circle");
     assert(s.describe() == "Shape: circle");
 
-    print("module: all passed\n");
-    return 0;
+    var c = Circle("disc", 2);
+    assert(c.describe() == "Shape: disc");
+    assert(c.area() == 12);
 }

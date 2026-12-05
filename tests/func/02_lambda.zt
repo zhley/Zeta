@@ -1,32 +1,23 @@
+var offset = 10;
+
 fn main() {
-    // function literal assigned to variable
     var double = fn(x) { return x * 2; };
     assert(double(5) == 10);
 
-    // lambda with no parameters
-    var getOne = fn() { return 1; };
-    assert(getOne() == 1);
+    var get_one = fn() { return 1; };
+    assert(get_one() == 1);
 
-    // lambda with multiple parameters
     var mul = fn(a, b) { return a * b; };
     assert(mul(6, 7) == 42);
 
-    // NOTE: currently no closure support, so lambdas can only access
-    // their parameters and globals, not enclosing local variables.
-
-    // passing lambda as argument
-    var apply = fn (f, x) {
-        return f(x);
+    var local = fn(x) {
+        var y = x + 1;
+        return y + offset;
     };
+    assert(local(1) == 12);
+
+    var apply = fn(f, x) { return f(x); };
     assert(apply(fn(y) { return y + 1; }, 10) == 11);
 
-    // lambda returning lambda (higher-order)
-    var make_adder = fn(n) {
-        return fn(x) { return x; };
-    };
-    var add3 = make_adder(3);
-    assert(add3(7) == 7);
-
-    print("lambda: all passed\n");
-    return 0;
+    assert((fn(x) { return x * x; })(4) == 16);
 }

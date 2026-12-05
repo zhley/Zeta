@@ -36,7 +36,4 @@ fn main() {
     var moves0 = array(0);
     hanoi(0, "A", "C", "B", moves0);
     assert(moves0.size() == 0);
-
-    print("hanoi: all passed\n");
-    return 0;
 }

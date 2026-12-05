@@ -36,7 +36,4 @@ fn main() {
     // _equals with modified values
     a.x = 10;
     assert(a != b);
-
-    print("equals: all passed\n");
-    return 0;
 }

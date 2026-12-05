@@ -1,5 +1,5 @@
 // ARGS: -ihs 4 -mhs 256 ;; -ihs 64 -mhs 1024 ;; -ihs 1024
-// GC: program results must be independent of the heap configuration and
+// program results must be independent of the heap configuration and
 // therefore of the collection schedule. The runner executes this file once
 // per ARGS set and requires all outputs to be byte-identical.
 
@@ -35,9 +35,4 @@ fn main() {
     for (k : m) {
         sum2 = sum2 + m[k][7];
     }
-
-    print("sum=" + str(s) + "\n");
-    print("sum2=" + str(sum2) + "\n");
-    print("gc_determinism: all passed\n");
-    return 0;
 }

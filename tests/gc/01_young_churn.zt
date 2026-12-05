@@ -1,4 +1,4 @@
-// GC: mixed young-generation allocation churn under the default heap.
+// mixed young-generation allocation churn under the default heap.
 // A small set of retained values (array, map, string) is updated while
 // bulk garbage is allocated; every retained value must stay correct.
 
@@ -37,7 +37,4 @@ fn main() {
         assert(kept_map[str(i)] == i * 2);
         i = i + 1;
     }
-
-    print("gc_young_churn: all passed\n");
-    return 0;
 }

@@ -1,0 +1,14 @@
+/* block
+   comment */
+fn /*Hello*/ main() {
+    // line comment
+    ;;;;;/*Hello*/;;;;;;;;;;;;
+    var x = 1;; // empty statement
+    assert(x/*Hello*/== 1); /* inline */
+
+    /*
+       between
+       statements
+    */
+    assert(1 + 1 == 2);
+}

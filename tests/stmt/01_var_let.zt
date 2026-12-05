@@ -1,33 +1,39 @@
 fn main() {
-    // var declaration without initializer (defaults to null)
     var x;
     assert(x == null);
 
-    // var with initializer
-    var y = 42;
-    assert(y == 42);
+    let y;
+    assert(y == null);
 
-    // let (immutable) with initializer
-    let z = "hello";
-    assert(z == "hello");
+    var z = 42;
+    let s = "hello";
+    assert(z == 42 && s == "hello");
 
-    // multiple var declarations in one statement
     var a = 1, b = 2, c = 3;
     assert(a == 1 && b == 2 && c == 3);
 
-    // var is mutable
     var m = 10;
     m = 20;
     assert(m == 20);
 
-    // mixed var and value types
+    let arr = [1];
+    arr.add(2);
+    assert(arr.size() == 2);
+
     var i = 10;
     var f = 3.14;
-    var s = "test";
+    var t = "test";
     b = true;
     var n = null;
-    assert(i == 10 && f == 3.14 && s == "test" && b == true && n == null);
+    assert(i == 10 && f == 3.14 && t == "test" && b == true && n == null);
 
-    print("var_let: all passed\n");
-    return 0;
+    assert(PI == 3.14159);
+    assert(map["a"] == 1 && map["b"] == 2);
+    assert(g_arr[0] == 1 && g_arr[1] == 2 && g_arr[2] == 3);
+    assert(func(5) == 10);
 }
+
+let PI = 3.14159;
+var map = {a: 1, b: 2};
+var g_arr = [1, 2, 3];
+var func = fn(x) { return x * 2; };

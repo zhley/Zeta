@@ -1,4 +1,4 @@
-// GC: instance churn across inheritance; fields and method dispatch must
+// instance churn across inheritance; fields and method dispatch must
 // stay correct after many collection cycles.
 
 class Base {
@@ -56,7 +56,4 @@ fn main() {
         assert(d.describe() == d.name + "#" + str(src) + "[" + d.tag + "]");
         i = i + 1;
     }
-
-    print("gc_instances: all passed\n");
-    return 0;
 }

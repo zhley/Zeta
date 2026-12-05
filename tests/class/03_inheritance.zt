@@ -41,7 +41,4 @@ fn main() {
 
     // base method still works on base instance
     assert(a.speak() == "Animal Bob");
-
-    print("inheritance: all passed\n");
-    return 0;
 }

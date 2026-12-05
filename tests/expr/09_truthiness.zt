@@ -1,0 +1,28 @@
+class Box {
+    var value = 1;
+}
+
+fn main() {
+    var f = fn() { return 1; };
+    var b = Box();
+
+    assert(!null);
+    assert(!false);
+    assert(!0);
+    assert(!0.0);
+    assert(!"");
+    assert(![]);
+    assert(!{:});
+
+    assert(!!true);
+    assert(!!1);
+    assert(!!-1);
+    assert(!!0.5);
+    assert(!!"x");
+    assert(!![0]);
+    assert(!!{a: 1});
+    assert(!!error("E"));
+    assert(!!f);
+    assert(!!Box);
+    assert(!!b);
+}

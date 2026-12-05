@@ -1,18 +1,23 @@
+var calls = 0;
+
+fn bump() {
+    calls += 1;
+    return 2;
+}
+
 fn main() {
-    // basic ternary
     assert((true ? 1 : 2) == 1);
     assert((false ? 1 : 2) == 2);
 
-    // nested ternary
     assert((true ? (false ? 1 : 2) : 3) == 2);
 
-    // ternary with comparisons
     var score = 85;
     assert((score >= 60 ? "pass" : "fail") == "pass");
 
-    // ternary returning different types
     assert((false ? 0 : 1.0) == 1.0);
 
-    print("ternary: all passed\n");
-    return 0;
+    var a = true ? 1 : bump();
+    var b = false ? bump() : 3;
+    assert(calls == 0);
+    assert(a == 1 && b == 3);
 }

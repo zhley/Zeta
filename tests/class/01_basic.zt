@@ -21,7 +21,8 @@ fn main() {
     // field access and modification
     p.x = 10;
     p.y = 20;
-    assert(p.x == 10 && p.y == 20);
+    p.x += 5;
+    assert(p.x == 15 && p.y == 20);
 
     // method call
     p.set_x(30);
@@ -40,7 +41,4 @@ fn main() {
     p1.x = 100;
     p2.x = 200;
     assert(p1.x == 100 && p2.x == 200);
-
-    print("class_basic: all passed\n");
-    return 0;
 }

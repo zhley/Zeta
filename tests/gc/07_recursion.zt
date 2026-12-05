@@ -1,4 +1,4 @@
-// GC: deep recursion - the locals of every live stack frame are GC roots
+// deep recursion - the locals of every live stack frame are GC roots
 // and must survive collections triggered deep inside the call stack.
 
 fn churn(n) {
@@ -49,7 +49,4 @@ fn main() {
         assert(g(i) == i * 2);
         i = i + 1;
     }
-
-    print("gc_recursion: all passed\n");
-    return 0;
 }

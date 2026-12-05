@@ -59,7 +59,4 @@ fn main() {
         sum = sum + v;
     }
     assert(sum == 60);
-
-    print("calculator: all passed\n");
-    return 0;
 }

@@ -49,7 +49,4 @@ fn main() {
     // single element
     var one = bubble_sort([42]);
     assert(is_sorted(one) && one[0] == 42);
-
-    print("sort: all passed\n");
-    return 0;
 }

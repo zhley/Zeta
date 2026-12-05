@@ -35,7 +35,4 @@ fn main() {
     var emi = iter(emptyMap);
     var emn = next(emi);
     assert(check(emn) == false);
-
-    print("iter_next: all passed\n");
-    return 0;
 }

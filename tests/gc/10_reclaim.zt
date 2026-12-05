@@ -1,5 +1,5 @@
 // ARGS: -ihs 8 -mhs 128
-// GC: memory reclamation under a bounded heap. Only a few bytes are
+// memory reclamation under a bounded heap. Only a few bytes are
 // retained while ~2 MB of garbage is allocated through a 128 KiB max heap;
 // if the GC failed to reclaim, the heap would be exhausted and this run
 // would fail (or OOM). Passing proves unreachable objects are collected.
@@ -21,6 +21,4 @@ fn main() {
         i = i + 1;
     }
     assert(r.len() == 10);
-    print("gc_reclaim: all passed\n");
-    return 0;
 }

@@ -61,6 +61,8 @@ fn main() {
     }
     assert(sum == 15);
 
-    print("class_iter: all passed\n");
-    return 0;
+    var it = iter(Range(1, 3));
+    assert(next(it) == 1);
+    assert(next(it) == 2);
+    assert(check(next(it)) == false);
 }

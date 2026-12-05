@@ -33,7 +33,4 @@ fn main() {
     // recursive array sum
     var arr = [1, 2, 3, 4, 5];
     assert(sum_list(arr, 0, 5) == 15);
-
-    print("recursion: all passed\n");
-    return 0;
 }

@@ -30,7 +30,4 @@ fn main() {
 
     assert(counts["hello"] == 2 && counts["world"] == 1);
     assert(counts.size() == 2);
-
-    print("count_words: all passed\n");
-    return 0;
 }

@@ -1,4 +1,4 @@
-// GC: old-generation structures referencing young objects (the write
+// old-generation structures referencing young objects (the write
 // barrier / remembered-set path).
 //
 // The 100-element array's backing block is 800 B (> 512 B big-object
@@ -68,7 +68,4 @@ fn main() {
         assert(keep[i]["v"] == i * 3);
         i = i + 1;
     }
-
-    print("gc_old_young: all passed\n");
-    return 0;
 }

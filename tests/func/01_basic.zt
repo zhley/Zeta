@@ -40,6 +40,6 @@ fn main() {
     assert(sum_to_n(1) == 1);
     assert(sum_to_n(0) == 0);
 
-    print("func_basic: all passed\n");
-    return 0;
+    let sub = fn(a, b) { return a - b; };
+    assert(sub(5, 2) == 3);
 }

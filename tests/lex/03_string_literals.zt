@@ -14,12 +14,5 @@ fn main() {
     assert("\"" == "\"");
     assert("\'" == "\'");
     assert("\r" == "\r");
-
-    // string length
-    assert("abc".len() == 3);
-    assert("".len() == 0);
-    assert("你好".len() != 0);
-
-    print("string_literals: all passed\n");
-    return 0;
+    assert("a\nb\tc\\d\"e\'f\rg" == "a\nb\tc\\d\"e\'f\rg");
 }

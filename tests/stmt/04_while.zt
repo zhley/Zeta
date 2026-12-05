@@ -34,7 +34,4 @@ fn main() {
         row = row + 1;
     }
     assert(total == 9);
-
-    print("while: all passed\n");
-    return 0;
 }

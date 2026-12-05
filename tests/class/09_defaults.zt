@@ -1,0 +1,28 @@
+class Base {
+    var a = 1;
+
+    fn value() {
+        return this.a;
+    }
+}
+
+class Derived extends Base {
+    var b = 2;
+}
+
+class Empty {
+    var x;
+}
+
+fn main() {
+    var d = Derived();
+    assert(d.a == 1);
+    assert(d.b == 2);
+    assert(d.value() == 1);
+
+    d.a = 10;
+    assert(d.value() == 10);
+
+    var e = Empty();
+    assert(e.x == null);
+}

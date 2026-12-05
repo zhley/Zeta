@@ -61,7 +61,4 @@ fn main() {
     }
     // outer: 3 iterations, inner break at 3 -> 2 iterations per outer = 6
     assert(inner == 6);
-
-    print("break_continue: all passed\n");
-    return 0;
 }

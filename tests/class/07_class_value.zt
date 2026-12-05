@@ -54,7 +54,6 @@ fn main() {
 
     // type of a class value
     assert(type(c) == "Class");
-
-    print("class_value: all passed\n");
-    return 0;
+    assert(Point is Point);
+    assert(!(Point is NoCtor));
 }

@@ -1,7 +1,7 @@
-// GC: module-level globals (own module and imported module) holding heap
+// module-level globals (own module and imported module) holding heap
 // objects must survive collection cycles.
 
-import "tests/gc/gc_mod" as m;
+import "mod_gc" as m;
 
 // module-level global of this test itself
 var TOP = null;
@@ -45,7 +45,4 @@ fn main() {
     churn(20000);
     assert(m.load() is swapped);
     assert(m.load()["arr"][2] == 3);
-
-    print("gc_globals_modules: all passed\n");
-    return 0;
 }

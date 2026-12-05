@@ -1,18 +1,14 @@
+// IO:input.io
 fn main() {
-    // Reads one line from stdin. The runner feeds a value automatically
-    // (see tests/test.sh); "all passed" is only printed when input()
-    // returned a non-null string, so a broken input() fails the check.
-    print("Input test: type something and press enter\n");
     var s = input();
-    print("You typed: ");
-    print(s);
-    print("\n");
-    // verify StrObj basic operations
-    if (s != null) {
-        print("Input received (StrObj type, len=");
-        print(s.len());
-        print(")\n");
-        print("input: all passed\n");
+    assert(type(s) == "String");
+    assert(s.len() >= 0);
+    var i = 0;
+    while (i < 6) {
+        var s = input();
+        assert(type(s) == "String");
+        assert(s.len() >= 0);
+        println(s);
+        i = i + 1;
     }
-    return 0;
 }

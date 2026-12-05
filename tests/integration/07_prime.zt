@@ -53,7 +53,4 @@ fn main() {
     assert(p2[2] == true);
     var p1 = sieve(1);
     assert(p1[1] != true);
-
-    print("prime: all passed\n");
-    return 0;
 }

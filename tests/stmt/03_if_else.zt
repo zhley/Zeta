@@ -65,7 +65,4 @@ fn main() {
         else
             r = "dangling";
     assert(r == "dangling");
-
-    print("if_else: all passed\n");
-    return 0;
 }

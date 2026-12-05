@@ -1,4 +1,4 @@
-// GC: large retained structures (a linked list and a class-based tree)
+// large retained structures (a linked list and a class-based tree)
 // must survive many collection cycles interleaved with garbage allocation.
 
 class Node {
@@ -118,7 +118,4 @@ fn main() {
     assert(tree.value == 0);
     assert(tree_find(tree, 1) && tree_find(tree, 3333) && tree_find(tree, 121));
     assert(!tree_find(tree, 1234));
-
-    print("gc_retained_structure: all passed\n");
-    return 0;
 }

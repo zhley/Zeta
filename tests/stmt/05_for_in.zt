@@ -66,6 +66,9 @@ fn main() {
     // for-in with return
     assert(test() == 0);
 
-    print("for_in: all passed\n");
-    return 0;
+    var item = 100;
+    for (item : [1, 2]) {
+        assert(item <= 2);
+    }
+    assert(item == 100);
 }

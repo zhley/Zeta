@@ -1,4 +1,11 @@
+var g = 1;
+
 fn main() {
+    // empty block
+    {}
+    {}{}
+    {{{{{{{{{}}}{{}}}}{{{}}}}}}}
+
     // block creates a new scope
     var outer = 1;
     {
@@ -18,7 +25,6 @@ fn main() {
     }
     assert(x == "outer");
 
-    // nested blocks
     {
         var a = 1;
         {
@@ -27,13 +33,15 @@ fn main() {
         }
     }
 
-    // if body is a block (creates scope)
     if (true) {
         var in_if = "yes";
         assert(in_if == "yes");
     }
 
-    // while body is a block
+    // if-statement itself does not create a new scope
+    if (true) var if_var = 42;
+    assert(if_var == 42);
+
     var count = 0;
     while (count < 3) {
         var w = count;
@@ -41,6 +49,22 @@ fn main() {
     }
     assert(count == 3);
 
-    print("block_scope: all passed\n");
-    return 0;
+    // while-statement itself does not create a new scope
+    while (false) var while_var = "while";
+    assert(while_var == null);
+
+    assert(g == 1);
+    g += 1;
+    assert(g == 2);
+    {
+        var g = "g";
+        assert(g == "g");
+    }
+    assert(g == 2);
+    foo();
+    assert(g == 3);
+}
+
+fn foo() {
+    g += 1;
 }

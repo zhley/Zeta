@@ -1,0 +1,7 @@
+fn main() {
+    assert(assert(true) == null);
+    assert(assert(1) == null);
+    assert(assert("x") == null);
+    assert(assert([1]) == null);
+    assert(assert({a: 1}) == null);
+}
