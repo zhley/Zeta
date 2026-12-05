@@ -215,6 +215,9 @@ int dump_command(const std::string& input_path) {
 // 2: zeta vm exception
 // 3: zeta runtime error
 int main(int argc, char* argv[]) {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
     std::string arg1 = argc > 1 ? argv[1] : "";
     if (arg1.empty() || arg1 == "-h" || arg1 == "--help") {
         print_usage(argv[0]);

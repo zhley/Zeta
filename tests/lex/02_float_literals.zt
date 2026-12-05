@@ -10,10 +10,12 @@ fn main() {
     assert(1e5 == 100000.0);
 
     // with separators
-    assert(1_000.5 == 1000.5);
+    assert(1_000.2_5 == 1000.25);
+    assert(1_0.0e1_0 == 100000000000.0);
 
     // negative
     assert(-3.14 == -3.14);
+    assert(-1.0e-10 == -0.0000000001);
 
     print("float_literals: all passed\n");
     return 0;

@@ -1,4 +1,4 @@
-// ARGS: -i 8 -m 512
+// ARGS: -ihs 8 -mhs 512
 // GC: Map keys of every kind must survive collections. Primitives are keyed by
 // value, strings by content, and objects by identity; the identity is an
 // allocation-time id, so it must stay the same when a collection moves the

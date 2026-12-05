@@ -202,7 +202,7 @@ Literal: INT { auto e = std::make_unique<IntLitExp>(); SET_POS(e, @$); e->value 
     | BOOL { auto e = std::make_unique<BoolLitExp>(); SET_POS(e, @$); e->value = $1; $$ = std::move(e); }
     | NULL_ { auto e = std::make_unique<NullLitExp>(); SET_POS(e, @$); $$ = std::move(e); }
     | STR { auto e = std::make_unique<StrLitExp>(); SET_POS(e, @$); e->value = std::move($1); $$ = std::move(e); }
-    | ArrayLit { $$ = std::move($1); }
+    | ArrayLit { $1 = try_exp_fold(std::move($1)); $$ = std::move($1); }
     | MapLit { $1 = try_exp_fold(std::move($1)); $$ = std::move($1); }
     | FuncLit { $1 = try_exp_fold(std::move($1)); $$ = std::move($1); }
     ;

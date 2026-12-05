@@ -3,11 +3,14 @@ fn main() {
     assert(0 == 0);
     assert(42 == 42);
     assert(1_000_000 == 1000000);
+    assert(-1234567890 == -1234567890);
 
     // hexadecimal
     assert(0xFF == 255);
     assert(0X1A == 26);
     assert(0x0 == 0);
+    assert(0x7FFF_FFFF_FFFF_FFFF == 9223372036854775807);
+    assert(-0x8000_0000_0000_0000 == -9223372036854775808);
 
     // binary
     assert(0b1010 == 10);
@@ -17,9 +20,7 @@ fn main() {
     // octal
     assert(0o777 == 511);
     assert(0o10 == 8);
-
-    // negative numbers
-    assert(-42 == -42);
+    assert(0O1_2_3 == 83);
 
     print("integer_literals: all passed\n");
     return 0;

@@ -1,4 +1,4 @@
-// ARGS: -i 4 -m 256 ;; -i 64 -m 1024 ;; -i 1024
+// ARGS: -ihs 4 -mhs 256 ;; -ihs 64 -mhs 1024 ;; -ihs 1024
 // GC: program results must be independent of the heap configuration and
 // therefore of the collection schedule. The runner executes this file once
 // per ARGS set and requires all outputs to be byte-identical.

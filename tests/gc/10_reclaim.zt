@@ -1,4 +1,4 @@
-// ARGS: -i 8 -m 128
+// ARGS: -ihs 8 -mhs 128
 // GC: memory reclamation under a bounded heap. Only a few bytes are
 // retained while ~2 MB of garbage is allocated through a 128 KiB max heap;
 // if the GC failed to reclaim, the heap would be exhausted and this run

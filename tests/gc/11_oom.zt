@@ -1,4 +1,4 @@
-// ARGS: -i 8 -m 64
+// ARGS: -ihs 8 -mhs 64
 // EXPECT: out_of_memory
 // GC: exceeding the max heap must produce a clean "Heap limit exceeded"
 // error (exit code 2), not a crash. All strings below are retained
