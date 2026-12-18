@@ -78,7 +78,6 @@ public:
 
 class Stmt: public Node {
 public:
-    // TODO: 类型信息不一定用到
     enum class StmtType {
         Block,
         Exp,
@@ -331,8 +330,11 @@ class IntLitExp: public LiteralExp {
 public:
     ACCEPT
     int64_t value;
+    bool awaiting_negation = false; // magnitude 2^63, valid only when directly negated
 
     IntLitExp() { Exp::type = ExpType::Literal; type = LiteralType::Int; }
+
+    int64_t get_value() const; // defined in zeta.y
 };
 
 class FloatLitExp: public LiteralExp {

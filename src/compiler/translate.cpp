@@ -656,7 +656,7 @@ void Translator::visit(AST::MapExp& map_exp) {
 void Translator::visit(AST::IntLitExp& int_lit_exp) {
     record_lineno(int_lit_exp.line);
     push_opcode(Opcode::LoadConst);
-    push_4b(make_const_idx(CompileValue(int_lit_exp.value)));
+    push_4b(make_const_idx(CompileValue(int_lit_exp.get_value())));
 }
 
 void Translator::visit(AST::FloatLitExp& float_lit_exp) {
@@ -715,7 +715,7 @@ void Translator::visit(AST::FuncLitExp& func_lit_exp) {
 
 std::unique_ptr<CompileValue> Translator::get_value(const AST::LiteralExp* exp) {
     switch(exp->type) {
-        case AST::LiteralExp::LiteralType::Int: return std::make_unique<CompileValue>(static_cast<const AST::IntLitExp*>(exp)->value);
+        case AST::LiteralExp::LiteralType::Int: return std::make_unique<CompileValue>(static_cast<const AST::IntLitExp*>(exp)->get_value());
         case AST::LiteralExp::LiteralType::Float: return std::make_unique<CompileValue>(static_cast<const AST::FloatLitExp*>(exp)->value);
         case AST::LiteralExp::LiteralType::Str: return std::make_unique<CompileValue>(static_cast<const AST::StrLitExp*>(exp)->value);
         case AST::LiteralExp::LiteralType::Bool: return std::make_unique<CompileValue>(static_cast<const AST::BoolLitExp*>(exp)->value);

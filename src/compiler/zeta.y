@@ -7,6 +7,8 @@
     #include <utility>
     #include <vector>
     #include <assert.h>
+    #include <cstdint>
+    #include <limits>
 
     enum Relop { RP_EQ, RP_NEQ, RP_LT, RP_GT, RP_LEQ, RP_GEQ, RP_IS };
     enum AssignOp { AS_ASSIGN, AS_PLUS, AS_MINUS, AS_STAR, AS_DIV, AS_MOD, AS_BITAND, AS_BITOR, AS_BITXOR, AS_LSHIFT, AS_RSHIFT };
@@ -17,6 +19,7 @@
     Zeta::AST::AssignStmt::Op to_assign_op(AssignOp assign_op);
     Zeta::AST::BinaryExp::Op relop_to_binary_op(Relop relop);
     void yyerror(const char* msg);
+    std::unique_ptr<Zeta::AST::IntLitExp> make_int_lit(uint64_t magnitude, int line, int column);
     std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp);
 
     namespace Zeta::ParserTypes {
@@ -54,7 +57,7 @@
 %define parse.error verbose
 %parse-param { std::unique_ptr<Zeta::AST::Program>& root }
 %token END 0
-%token <int64_t> INT
+%token <uint64_t> INT
 %token <double> FLOAT
 %token <bool> BOOL
 %token <Relop> RELOP
@@ -197,7 +200,7 @@ Exp: Exp QMARK Exp COLON Exp { auto e = std::make_unique<ConditionalExp>(); SET_
 ArgList: ArgList COMMA Exp { $1.push_back(std::move($3)); $$ = std::move($1); }
     | Exp { Zeta::ParserTypes::ExpList t; t.push_back(std::move($1)); $$ = std::move(t); }
     ;
-Literal: INT { auto e = std::make_unique<IntLitExp>(); SET_POS(e, @$); e->value = $1; $$ = std::move(e); }
+Literal: INT { $$ = make_int_lit($1, @$.begin.line, @$.begin.column); }
     | FLOAT { auto e = std::make_unique<FloatLitExp>(); SET_POS(e, @$); e->value = $1; $$ = std::move(e); }
     | BOOL { auto e = std::make_unique<BoolLitExp>(); SET_POS(e, @$); e->value = $1; $$ = std::move(e); }
     | NULL_ { auto e = std::make_unique<NullLitExp>(); SET_POS(e, @$); $$ = std::move(e); }
@@ -220,7 +223,7 @@ MapElemList: MapElemList COMMA MapElem { $1.push_back(std::move($3)); $$ = std::
     | MapElem { Zeta::ParserTypes::MapEntryList t; t.push_back(std::move($1)); $$ = std::move(t); }
     ;
 MapElem: ID COLON Exp { auto key = std::make_unique<StrLitExp>(); SET_POS(key, @1); key->value = std::move($1); $$ = std::make_pair(std::move(key), std::move($3)); }
-    | INT COLON Exp { auto key = std::make_unique<IntLitExp>(); SET_POS(key, @1); key->value = $1; $$ = std::make_pair(std::move(key), std::move($3)); }
+    | INT COLON Exp { auto key = make_int_lit($1, @1.begin.line, @1.begin.column); $$ = std::make_pair(std::move(key), std::move($3)); }
     | FLOAT COLON Exp { auto key = std::make_unique<FloatLitExp>(); SET_POS(key, @1); key->value = $1; $$ = std::make_pair(std::move(key), std::move($3)); }
     | STR COLON Exp { auto key = std::make_unique<StrLitExp>(); SET_POS(key, @1); key->value = std::move($1); $$ = std::make_pair(std::move(key), std::move($3)); }
     | BOOL COLON Exp { auto key = std::make_unique<BoolLitExp>(); SET_POS(key, @1); key->value = $1; $$ = std::make_pair(std::move(key), std::move($3)); }
@@ -270,7 +273,7 @@ Zeta::AST::BinaryExp::Op relop_to_binary_op(Relop relop) {
 bool boolean(const Zeta::AST::LiteralExp* exp){
     switch(exp->type){
         case Zeta::AST::LiteralExp::LiteralType::Int:
-            return static_cast<const Zeta::AST::IntLitExp*>(exp)->value != 0;
+            return static_cast<const Zeta::AST::IntLitExp*>(exp)->get_value() != 0;
         case Zeta::AST::LiteralExp::LiteralType::Float:
             return static_cast<const Zeta::AST::FloatLitExp*>(exp)->value != 0.0;
         case Zeta::AST::LiteralExp::LiteralType::Str:
@@ -286,6 +289,22 @@ bool boolean(const Zeta::AST::LiteralExp* exp){
         default:
             return true; // function literals are always truthy
     }
+}
+
+std::unique_ptr<Zeta::AST::IntLitExp> make_int_lit(uint64_t magnitude, int line, int column) {
+    auto e = std::make_unique<Zeta::AST::IntLitExp>();
+    e->line = line;
+    e->column = column;
+    if (magnitude <= static_cast<uint64_t>(INT64_MAX)) {
+        e->value = static_cast<int64_t>(magnitude);
+    } else if (magnitude == (uint64_t(1) << 63)) {
+        e->value = std::numeric_limits<int64_t>::min();
+        e->awaiting_negation = true;
+    } else {
+        REPORT_SEMANTIC_ERROR(line, column, "Integer literal out of range");
+        e->value = 0;
+    }
+    return e;
 }
 
 std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp) {
@@ -335,6 +354,22 @@ std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp
                 auto* left_lit = static_cast<Zeta::AST::LiteralExp*>(binary_exp->left.get());
                 auto* right_lit = static_cast<Zeta::AST::LiteralExp*>(binary_exp->right.get());
 
+                const bool left_is_int = left_lit->type == Zeta::AST::LiteralExp::LiteralType::Int;
+                const bool right_is_int = right_lit->type == Zeta::AST::LiteralExp::LiteralType::Int;
+                const bool left_is_float = left_lit->type == Zeta::AST::LiteralExp::LiteralType::Float;
+                const bool right_is_float = right_lit->type == Zeta::AST::LiteralExp::LiteralType::Float;
+                const bool left_is_num = left_is_int || left_is_float;
+                const bool right_is_num = right_is_int || right_is_float;
+
+                int64_t left_int_val = 0;
+                int64_t right_int_val = 0;
+                if(left_is_int){
+                    left_int_val = static_cast<const Zeta::AST::IntLitExp*>(left_lit)->get_value();
+                }
+                if(right_is_int){
+                    right_int_val = static_cast<const Zeta::AST::IntLitExp*>(right_lit)->get_value();
+                }
+
                 if(binary_exp->op == Zeta::AST::BinaryExp::Op::And){
                     // NOTE: Consistent with the runtime short-circuit evaluation (see
                     // Translator::visit(BinaryExp)): when the left operand is false the result
@@ -352,7 +387,7 @@ std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp
                     if(left_lit->type == right_lit->type){
                         switch (left_lit->type){
                             case Zeta::AST::LiteralExp::LiteralType::Int:
-                                return make_bool(static_cast<const Zeta::AST::IntLitExp*>(left_lit)->value == static_cast<const Zeta::AST::IntLitExp*>(right_lit)->value);
+                                return make_bool(left_int_val == right_int_val);
                             case Zeta::AST::LiteralExp::LiteralType::Float:
                                 return make_bool(static_cast<const Zeta::AST::FloatLitExp*>(left_lit)->value == static_cast<const Zeta::AST::FloatLitExp*>(right_lit)->value);
                             case Zeta::AST::LiteralExp::LiteralType::Str:
@@ -368,17 +403,10 @@ std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp
                     return make_bool(false);
                 }
 
-                const bool left_is_int = left_lit->type == Zeta::AST::LiteralExp::LiteralType::Int;
-                const bool right_is_int = right_lit->type == Zeta::AST::LiteralExp::LiteralType::Int;
-                const bool left_is_float = left_lit->type == Zeta::AST::LiteralExp::LiteralType::Float;
-                const bool right_is_float = right_lit->type == Zeta::AST::LiteralExp::LiteralType::Float;
-                const bool left_is_num = left_is_int || left_is_float;
-                const bool right_is_num = right_is_int || right_is_float;
-
                 if(left_is_num && right_is_num){
                     if(left_is_int && right_is_int){
-                        const int64_t left_val = static_cast<const Zeta::AST::IntLitExp*>(left_lit)->value;
-                        const int64_t right_val = static_cast<const Zeta::AST::IntLitExp*>(right_lit)->value;
+                        const int64_t left_val = left_int_val;
+                        const int64_t right_val = right_int_val;
                         switch(binary_exp->op){
                             case Zeta::AST::BinaryExp::Op::Add:
                                 return make_int(left_val + right_val);
@@ -426,10 +454,10 @@ std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp
                     } else {
                         const double left_val = left_is_float
                             ? static_cast<const Zeta::AST::FloatLitExp*>(left_lit)->value
-                            : static_cast<const Zeta::AST::IntLitExp*>(left_lit)->value;
+                            : static_cast<double>(left_int_val);
                         const double right_val = right_is_float
                             ? static_cast<const Zeta::AST::FloatLitExp*>(right_lit)->value
-                            : static_cast<const Zeta::AST::IntLitExp*>(right_lit)->value;
+                            : static_cast<double>(right_int_val);
                         switch(binary_exp->op){
                             case Zeta::AST::BinaryExp::Op::Add:
                                 return make_float(left_val + right_val);
@@ -516,7 +544,16 @@ std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp
                 switch(unary_exp->op){
                     case Zeta::AST::UnaryExp::Op::Neg:
                         if(literal_exp->type == Zeta::AST::LiteralExp::LiteralType::Int){
-                            return make_int(-static_cast<const Zeta::AST::IntLitExp*>(literal_exp)->value);
+                            auto* int_lit = static_cast<const Zeta::AST::IntLitExp*>(literal_exp);
+                            if(int_lit->awaiting_negation){
+                                return make_int(std::numeric_limits<int64_t>::min());
+                            }
+                            int64_t value = int_lit->get_value();
+                            if(value == std::numeric_limits<int64_t>::min()){
+                                REPORT_SEMANTIC_ERROR(unary_exp->line, unary_exp->column, "Integer overflow in constant expression");
+                                return std::move(exp);
+                            }
+                            return make_int(-value);
                         }
                         if(literal_exp->type == Zeta::AST::LiteralExp::LiteralType::Float){
                             return make_float(-static_cast<const Zeta::AST::FloatLitExp*>(literal_exp)->value);
@@ -526,7 +563,7 @@ std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp
                         return make_bool(!boolean(literal_exp));
                     case Zeta::AST::UnaryExp::Op::BitNot:
                         if(literal_exp->type == Zeta::AST::LiteralExp::LiteralType::Int){
-                            return make_int(~static_cast<const Zeta::AST::IntLitExp*>(literal_exp)->value);
+                            return make_int(~static_cast<const Zeta::AST::IntLitExp*>(literal_exp)->get_value());
                         }
                         break;
                     default:
@@ -583,3 +620,9 @@ std::unique_ptr<Zeta::AST::Exp> try_exp_fold(std::unique_ptr<Zeta::AST::Exp> exp
     }
 }
 
+int64_t IntLitExp::get_value() const {
+    if (awaiting_negation) {
+        REPORT_SEMANTIC_ERROR(line, column, "Integer literal out of range");
+    }
+    return value;
+}

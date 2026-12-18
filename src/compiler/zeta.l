@@ -13,7 +13,7 @@
     #include <string.h>
 
     Relop text_to_relop(const char* op);
-    int64_t text_to_int(const char* text);
+    uint64_t text_to_int(const char* text);
     double text_to_float(const char* text);
     std::string text_to_str(const char* text);
     AssignOp text_to_assign_op(const char* op);
@@ -164,39 +164,44 @@ Relop text_to_relop(const char* op) {
     return RP_EQ;
 }
 
-int64_t text_to_int(const char* text) {
-    int64_t value = 0;
-    if (text[0] == '0') {
-        if (text[1] == 'b' || text[1] == 'B') {
-            for (const char* p = text + 2; *p; ++p) {
-                if (*p != '_') value = (value << 1) | (*p - '0');
-            }
-        } else if (text[1] == 'o' || text[1] == 'O') {
-            for (const char* p = text + 2; *p; ++p) {
-                if (*p != '_') value = (value << 3) | (*p - '0');
-            }
-        } else if (text[1] == 'x' || text[1] == 'X') {
-            for (const char* p = text + 2; *p; ++p) {
-                if (*p != '_') {
-                    int digit;
-                    if(*p >= '0' && *p <= '9') digit = *p - '0';
-                    else if(*p >= 'a' && *p <= 'f') digit = *p - 'a' + 10;
-                    else if(*p >= 'A' && *p <= 'F') digit = *p - 'A' + 10;
-                    else assert(false && "Invalid hex digit");
-                    value = (value << 4) | digit;
-                }
-            }
-        } else {
-            for (const char* p = text + 1; *p; ++p) {
-                if (*p != '_') value = value * 10 + (*p - '0');
-            }
-        }
-    } else {
-        for (const char* p = text; *p; ++p) {
-            if (*p != '_') value = value * 10 + (*p - '0');
+uint64_t text_to_int(const char* text) {
+    uint64_t value = 0;
+    uint64_t base = 10;
+    const char* p = text;
+    if (p[0] == '0') {
+        if (p[1] == 'b' || p[1] == 'B') {
+            base = 2;
+            p += 2;
+        } else if (p[1] == 'o' || p[1] == 'O') {
+            base = 8;
+            p += 2;
+        } else if (p[1] == 'x' || p[1] == 'X') {
+            base = 16;
+            p += 2;
         }
     }
-    // TODO: 缺少溢出检查, 符号应该纳入字面量
+    bool overflow = false;
+    for (const char* q = p; *q; ++q) {
+        if (*q == '_') continue;
+        uint64_t digit;
+        if (*q >= '0' && *q <= '9') digit = static_cast<uint64_t>(*q - '0');
+        else if (*q >= 'a' && *q <= 'f') digit = static_cast<uint64_t>(*q - 'a' + 10);
+        else if (*q >= 'A' && *q <= 'F') digit = static_cast<uint64_t>(*q - 'A' + 10);
+        else {
+            assert(false && "Invalid digit");
+            digit = 0;
+        }
+        assert(digit < base && "Digit out of range for base");
+        if (value > (~uint64_t(0) - digit) / base) {
+            overflow = true;
+            break;
+        }
+        value = value * base + digit;
+    }
+    if (overflow) {
+        REPORT_LEXICAL_ERROR(yylineno, yycolumn - yyleng, "Integer literal '{}' out of range", text);
+        return 0;
+    }
     return value;
 }
 

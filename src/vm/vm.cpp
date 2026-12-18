@@ -1680,8 +1680,8 @@ void VM::execute() {
                     }
                     case Builtin::NewArray: {
                         Value size_val = POP();
-                        if (size_val.type != Value::Type::Int || size_val.int_v < 0) { // TODO: 可能需要防止溢出 32 位
-                            throw RuntimeException(Error::Type::Type, std::format("[builtin]array: expects a non-negative and Int value for size, got {:t64}", size_val));
+                        if (size_val.type != Value::Type::Int || size_val.int_v < 0 || size_val.int_v > static_cast<int64_t>(std::numeric_limits<uint32_t>::max())) {
+                            throw RuntimeException(Error::Type::Type, std::format("[builtin]array: expects a non-negative 32-bit Int value for size, got {:t64}", size_val));
                         }
                         Array* arr = gc_->allocate<Array>(gc_.get(), static_cast<uint32_t>(size_val.int_v));
                         PUSH(Value(arr));
@@ -1689,8 +1689,8 @@ void VM::execute() {
                     }
                     case Builtin::NewMap: {
                         Value size_val = POP();
-                        if (size_val.type != Value::Type::Int || size_val.int_v < 0) { // TODO: 可能需要防止溢出 32 位
-                            throw RuntimeException(Error::Type::Type, std::format("[builtin]map: expects a non-negative and Int value for size, got {:t64}", size_val));
+                        if (size_val.type != Value::Type::Int || size_val.int_v < 0 || size_val.int_v > static_cast<int64_t>(std::numeric_limits<uint32_t>::max())) {
+                            throw RuntimeException(Error::Type::Type, std::format("[builtin]map: expects a non-negative 32-bit Int value for size, got {:t64}", size_val));
                         }
                         Map* map = gc_->allocate<Map>(gc_.get(), static_cast<uint32_t>(size_val.int_v));
                         PUSH(Value(map));
