@@ -16,6 +16,10 @@ fn main() {
     assert(error("TypeError") == error("TypeError"));
     assert(error("TypeError") != error("RangeError"));
     assert(error("TypeError") is error("TypeError"));
+    assert(!(error("TypeError") is error("RangeError")));
+    assert(error("TypeError") == e1);
+    assert(e1 != e2);
+    assert(!(e1 is e0));
 
     var arr = [1, 2, 3];
     var it = iter(arr);

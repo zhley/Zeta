@@ -231,7 +231,7 @@ std::string text_to_str(const char* text) {
                 case '\\': str.push_back('\\'); break;
                 case '\'': str.push_back('\''); break;
                 case '\"': str.push_back('\"'); break;
-                default: str.push_back('\\'); str.push_back(text[i]); break; // TODO: 未知转移, 至少应该给个警告
+                default: str.push_back('\\'); str.push_back(text[i]); break; // TODO: 未知转义, 应该严格报错
             }
         } else {
             str.push_back(text[i]);

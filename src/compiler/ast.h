@@ -99,12 +99,16 @@ public:
     ACCEPT
     bool is_func_body = false;
     std::vector<std::unique_ptr<Stmt>> stmts;
+
+    BlockStmt() { type = StmtType::Block; }
 };
 
 class ExpStmt: public Stmt {
 public:
     ACCEPT
     std::unique_ptr<Exp> exp;
+
+    ExpStmt() { type = StmtType::Exp; }
 };
 
 class AssignStmt: public Stmt {
@@ -117,12 +121,16 @@ public:
     } op;
     std::unique_ptr<Exp> target;
     std::unique_ptr<Exp> value;
+
+    AssignStmt() { type = StmtType::Assign; }
 };
 
 class VarDecStmt: public Stmt {
 public:
     ACCEPT
     std::vector<std::unique_ptr<VarDec>> var_decs;
+
+    VarDecStmt() { type = StmtType::VarDec; }
 };
 
 class IfStmt: public Stmt {
@@ -131,6 +139,8 @@ public:
     std::unique_ptr<Exp> cond;
     std::unique_ptr<Stmt> then_branch;
     std::unique_ptr<Stmt> else_branch;
+
+    IfStmt() { type = StmtType::If; }
 };
 
 class WhileStmt: public Stmt {
@@ -138,6 +148,8 @@ public:
     ACCEPT
     std::unique_ptr<Exp> cond;
     std::unique_ptr<Stmt> body;
+
+    WhileStmt() { type = StmtType::While; }
 };
 
 class ForStmt: public Stmt {
@@ -146,17 +158,35 @@ public:
     std::string val_var_name;
     std::unique_ptr<Exp> iterable;
     std::unique_ptr<Stmt> body;
+
+    ForStmt() { type = StmtType::For; }
 };
 
 class ReturnStmt: public Stmt {
 public:
     ACCEPT
     std::unique_ptr<Exp> value;
+
+    ReturnStmt() { type = StmtType::Return; }
 };
 
-class BreakStmt: public Stmt { public: ACCEPT };
-class ContinueStmt: public Stmt { public: ACCEPT };
-class EmptyStmt: public Stmt { public: ACCEPT };
+class BreakStmt: public Stmt {
+public:
+    ACCEPT
+    BreakStmt() { type = StmtType::Break; }
+};
+
+class ContinueStmt: public Stmt {
+public:
+    ACCEPT
+    ContinueStmt() { type = StmtType::Continue; }
+};
+
+class EmptyStmt: public Stmt {
+public:
+    ACCEPT
+    EmptyStmt() { type = StmtType::Empty; }
+};
 
 class Exp: public Node {
 public:

@@ -34,7 +34,7 @@ todolist:
 - 构造函数无需显式返回
 - 支持尾随逗号
 - 禁止未初始化的 let
-- 多行字符串支持
+- 增强字符串字面量功能, 比如多行字符串, 无转义字符串, 格式化字符串等
 - 支持局部作用域直接定义具名函数
 - 支持真正的 utf-8 字符串
 - 支持并发
@@ -55,8 +55,6 @@ todolist:
 // TODO: 加入更多集成测试
 
 // TODO: 支持 REPL
-
-// FIXME: if 和 while 单语句应该也隐式创建一个新的作用域.
 
 namespace Zeta {
 
@@ -1135,7 +1133,7 @@ void VM::execute() {
                         break;
                     }
                     case Value::Type::Error: {
-                        PUSH(Value(b.type == Value::Type::Error)); // TODO: 要改成错误码也要相等
+                        PUSH(Value(a == b));
                         break;
                     }
                     default: {
@@ -1223,7 +1221,7 @@ void VM::execute() {
                         break;
                     }
                     case Value::Type::Error: {
-                        PUSH(Value(b.type != Value::Type::Error));
+                        PUSH(Value(a != b));
                         break;
                     }
                     default: {

@@ -38,9 +38,14 @@ fn main() {
         assert(in_if == "yes");
     }
 
-    // if-statement itself does not create a new scope
-    if (true) var if_var = 42;
-    assert(if_var == 42);
+    // single-statement if also creates a new scope
+    var if_var = "outer";
+    if (true) var if_var = "inner";
+    assert(if_var == "outer");
+
+    var else_var = "outer";
+    if (false) { } else var else_var = "inner";
+    assert(else_var == "outer");
 
     var count = 0;
     while (count < 3) {
@@ -49,9 +54,15 @@ fn main() {
     }
     assert(count == 3);
 
-    // while-statement itself does not create a new scope
-    while (false) var while_var = "while";
-    assert(while_var == null);
+    // single-statement while also creates a new scope
+    var while_var = "outer";
+    while (false) var while_var = "inner";
+    assert(while_var == "outer");
+
+    // single-statement for body also creates a new scope
+    var for_var = "outer";
+    for (for_var : [1, 2]) var for_var = "inner";
+    assert(for_var == "outer");
 
     assert(g == 1);
     g += 1;

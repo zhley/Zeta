@@ -188,6 +188,7 @@ private:
     }
 
     std::unique_ptr<CompileValue> get_value(const AST::LiteralExp* exp);
+    void translate_branch(AST::Stmt& stmt);
     uint32_t compile_function_proto(const std::vector<std::string>& params, AST::BlockStmt* body, bool is_method = false);
     int calc_max_stack_size(const std::vector<uint8_t>& bytecode);
 };

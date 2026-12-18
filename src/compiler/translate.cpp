@@ -312,17 +312,27 @@ void Translator::visit(AST::VarDecStmt& var_dec_stmt) {
     }
 }
 
+void Translator::translate_branch(AST::Stmt& stmt) {
+    if(stmt.type == AST::Stmt::StmtType::Block){
+        stmt.accept(*this);
+        return;
+    }
+    cur_func_->scope_mgr.enter_scope();
+    stmt.accept(*this);
+    cur_func_->scope_mgr.exit_scope();
+}
+
 void Translator::visit(AST::IfStmt& if_stmt) {
     record_lineno(if_stmt.line);
     if_stmt.cond->accept(*this);
     push_opcode(Opcode::JumpIfFalse);
     uint32_t next = skip_4b();
-    if_stmt.then_branch->accept(*this);
+    translate_branch(*if_stmt.then_branch);
     if(if_stmt.else_branch){
         push_opcode(Opcode::Jump);
         uint32_t else_jump = skip_4b();
         set_4b(next, get_label());
-        if_stmt.else_branch->accept(*this);
+        translate_branch(*if_stmt.else_branch);
         set_4b(else_jump, get_label());
     }else{
         set_4b(next, get_label());
@@ -337,7 +347,7 @@ void Translator::visit(AST::WhileStmt& while_stmt) {
     while_stmt.cond->accept(*this);
     push_opcode(Opcode::JumpIfFalse);
     uint32_t loop_end_pos = skip_4b();
-    while_stmt.body->accept(*this);
+    translate_branch(*while_stmt.body);
     push_opcode(Opcode::Jump);
     push_4b(loop_start);
     uint32_t loop_end = get_label();
@@ -374,7 +384,7 @@ void Translator::visit(AST::ForStmt& for_stmt) {
     call_builtin(Builtin::Check);
     push_opcode(Opcode::JumpIfFalse);
     uint32_t loop_end_pos = skip_4b();
-    for_stmt.body->accept(*this);
+    translate_branch(*for_stmt.body);
     push_opcode(Opcode::Jump);
     push_4b(loop_start);
     uint32_t loop_end = get_label();
