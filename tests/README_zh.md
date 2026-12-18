@@ -10,7 +10,7 @@ tests/test.sh tests/stmt       # 只运行指定目录或文件
 ZETA=/path/to/zeta tests/test.sh    # 指定解释器路径
 ```
 
-脚本递归执行 `tests/` 下所有 `.zt` 文件（跳过 `cpp/` 和名字以 `mod` 开头的文件）。
+脚本会调用解释器递归执行 `tests/` 下所有 `.zt` 文件（跳过 `cpp/` 和名字以 `mod` 开头的文件），随后执行 C++ 嵌入测试。
 
 ## 编写用例
 

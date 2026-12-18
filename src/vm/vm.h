@@ -143,7 +143,7 @@ public:
     };
 
     /// Callback type used to report errors.
-    using ErrorHandler = std::function<void(const Error&)>;
+    using ErrorHandler = std::function<void(Error)>;
 
     /**
      * @brief Constructs a VM instance.
@@ -164,7 +164,7 @@ public:
      * @brief Replaces the error handler.
      * @param handler New callback, invoked for every error reported by the VM.
      */
-    void set_error_handler(const ErrorHandler& handler) { error_handler_ = handler; }
+    void set_error_handler(ErrorHandler handler) { error_handler_ = std::move(handler); }
 
     // TODO: 加入卸载模块的支持
 

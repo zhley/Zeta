@@ -1,7 +1,3 @@
-// Driven by cpp_interop_test; not run standalone.
-// Defines a Zeta class whose method the C++ host calls directly.
-// testRegisterNativeMethod attaches a native method "mul" to Calc and then
-// runs main(), which exercises it from the Zeta side.
 class Calc {
     fn add(a, b) {
         return a + b;

@@ -138,7 +138,7 @@ int run_module(const std::unique_ptr<Zeta::Module>& module, const Zeta::VM::Conf
     }
 
     bool runtime_error_occurred = false;
-    Zeta::VM::ErrorHandler handler = [&runtime_error_occurred](const Zeta::VM::Error& error) {
+    Zeta::VM::ErrorHandler handler = [&runtime_error_occurred](Zeta::VM::Error error) {
         if (error.is_vm_error()) {
             std::cerr << std::format("[VM][{} Error]: {}\n", Zeta::VM::Error::type_name(error.type), error.message);
         } else {

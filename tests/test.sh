@@ -213,10 +213,20 @@ done
 
 # -------------------------------------------------------------------- summary
 printf '\n'
+status=0
 if [[ $failed -eq 0 ]]; then
     printf '%sPASS%s %d %spassed%s, 0 failed (%d total)\n' "$C_PASS" "$C_OFF" "$passed" "$C_PASS" "$C_OFF" "$total"
-    exit 0
+else
+    printf '%sFAIL%s %d passed, %d %sfailed%s (%d total)\n' \
+        "$C_FAIL" "$C_OFF" "$passed" "$failed" "$C_FAIL" "$C_OFF" "$total"
+    status=1
 fi
-printf '%sFAIL%s %d passed, %d %sfailed%s (%d total)\n' \
-    "$C_FAIL" "$C_OFF" "$passed" "$failed" "$C_FAIL" "$C_OFF" "$total"
-exit 1
+
+# ------------------------------------------------------------------- cpp test
+CPP_TEST_BIN="$ROOT_DIR/build/bin/cpp_interop_test"
+if [[ -x "$CPP_TEST_BIN" ]]; then
+    printf '\n'
+    "$CPP_TEST_BIN" || status=1
+fi
+
+exit $status
