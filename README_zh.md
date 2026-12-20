@@ -52,6 +52,7 @@ Hello, Zeta!
 
 - C++20 编译器
 - CMake 3.15+
+- Ninja
 - Flex 和 Bison
 
 > 对于 Windows，你需要使用 win_flex/win_bison，可通过 `scripts/download_winflexbison.ps1` 安装。
@@ -66,7 +67,7 @@ cd Zeta
 执行构建：
 
 ```bash
-cmake -S . -B build
+cmake -S . -B build -G Ninja
 cmake --build build
 ```
 

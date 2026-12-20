@@ -22,9 +22,10 @@
 #   ^^input:
 #   ... lines fed to stdin ...
 #   ^^output:
-#   ... expected stdout, compared byte for byte, until end of file ...
+#   ... expected stdout, compared line by line until end of file ...
 #
 # stderr of every round is forwarded to the console, stdout is captured.
+# Comparison ignores line-ending differences: both "\n" and "\r\n" delimit lines.
 
 set -uo pipefail
 
@@ -37,6 +38,30 @@ trim() {
     s="${s#"${s%%[![:space:]]*}"}"
     s="${s%"${s##*[![:space:]]}"}"
     printf '%s' "$s"
+}
+
+# Compares two files line by line, treating "\n" and "\r\n" as line delimiters.
+compare_lines() {
+    local file_a="$1" file_b="$2" line
+    local -a lines_a=() lines_b=()
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        lines_a+=("${line%$'\r'}")
+    done < "$file_a"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        lines_b+=("${line%$'\r'}")
+    done < "$file_b"
+    if [[ ${#lines_a[@]} -ne ${#lines_b[@]} ]]; then
+        printf 'line count differs: %d != %d' "${#lines_a[@]}" "${#lines_b[@]}"
+        return 1
+    fi
+    local i
+    for ((i = 0; i < ${#lines_a[@]}; i++)); do
+        if [[ "${lines_a[i]}" != "${lines_b[i]}" ]]; then
+            printf 'line %d differs' "$((i + 1))"
+            return 1
+        fi
+    done
+    return 0
 }
 
 # ---------------------------------------------------------------- executable
@@ -192,9 +217,12 @@ for file in "${files[@]}"; do
             ok=0
             fail_reasons+=("${tag}exit code $rc, expected 0")
         fi
-        if [[ -n "$expected_out" ]] && ! cmp -s "$out" "$expected_out"; then
-            ok=0
-            fail_reasons+=("${tag}stdout differs from expected ($(cmp "$out" "$expected_out" 2>&1))")
+        if [[ -n "$expected_out" ]]; then
+            detail=""
+            if ! detail="$(compare_lines "$out" "$expected_out")"; then
+                ok=0
+                fail_reasons+=("${tag}stdout differs from expected ($detail)")
+            fi
         fi
     done
 
