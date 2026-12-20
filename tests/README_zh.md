@@ -5,8 +5,8 @@
 运行测试前请先构建出 `zeta` 可执行文件，或指定已有的解释器路径。
 
 ```bash
-tests/test.sh                  # 运行全部用例
-tests/test.sh tests/stmt       # 只运行指定目录或文件
+tests/test.sh                       # 运行全部用例
+tests/test.sh tests/stmt            # 只运行指定目录或文件
 ZETA=/path/to/zeta tests/test.sh    # 指定解释器路径
 ```
 
@@ -18,7 +18,7 @@ ZETA=/path/to/zeta tests/test.sh    # 指定解释器路径
 
 | 键 | 值 |
 | --- | --- |
-| `IO` | 同目录下的 `.io` 文件名。该文件通过 `^^input:` 和 `^^output:` 定义标准输入和期望的标准输出|
+| `IO` | 同目录下的 `.io` 文件名。该文件通过 `^^input:` 和 `^^output:` 定义标准输入和期望的标准输出 |
 | `ARGS` | 传给解释器的参数。可多次声明，每次声明表示一轮，全部轮次都通过才算通过 |
 
 所有用例退出码必须为 0。

@@ -491,8 +491,8 @@ class Iterator : public Object {
 public:
     friend class GC;
 
-    /// Returns the next element of an Array or the next key of a Map, and an Error value
-    /// once the container is exhausted.
+    /// Returns the current element of an Array or the current key of a Map, and advances the iterator.
+    /// Returns an Error value once the container is exhausted.
     Value next();
 
     /// Returns the number of elements produced so far.

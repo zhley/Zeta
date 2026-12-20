@@ -56,6 +56,10 @@ todolist:
 
 // TODO: 支持 REPL
 
+// TODO: 现在 for-in 语句在迭代过程中如果遇到 Error 类型的元素会导致循环提前结束, 需要改进.
+
+// TODO: 将虚拟机编译到 WebAssembly, 在项目网站上在线运行 zeta 程序.
+
 namespace Zeta {
 
 namespace {
