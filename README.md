@@ -52,6 +52,7 @@ Building Zeta requires the following dependencies:
 
 - A C++20 compiler
 - CMake 3.15+
+- Ninja
 - Flex and Bison
 
 > On Windows, you need win_flex/win_bison, which can be installed with `scripts/download_winflexbison.ps1`.
@@ -66,7 +67,7 @@ cd Zeta
 Build the project:
 
 ```bash
-cmake -S . -B build
+cmake -S . -B build -G Ninja
 cmake --build build
 ```
 

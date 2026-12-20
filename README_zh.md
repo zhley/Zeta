@@ -81,7 +81,7 @@ cmake --build build
 tests/test.sh
 ```
 
-在 Windows 上需要使用 git bash 来运行它。
+在 Windows 上需要使用 Git Bash 来运行它。
 
 关于测试的更多信息，请参阅 [测试](tests/README_zh.md)。
 

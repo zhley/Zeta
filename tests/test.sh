@@ -45,10 +45,12 @@ compare_lines() {
     local file_a="$1" file_b="$2" line
     local -a lines_a=() lines_b=()
     while IFS= read -r line || [[ -n "$line" ]]; do
-        lines_a+=("${line%$'\r'}")
+        line="${line%$'\r'}"
+        lines_a+=("$line")
     done < "$file_a"
     while IFS= read -r line || [[ -n "$line" ]]; do
-        lines_b+=("${line%$'\r'}")
+        line="${line%$'\r'}"
+        lines_b+=("$line")
     done < "$file_b"
     if [[ ${#lines_a[@]} -ne ${#lines_b[@]} ]]; then
         printf 'line count differs: %d != %d' "${#lines_a[@]}" "${#lines_b[@]}"
